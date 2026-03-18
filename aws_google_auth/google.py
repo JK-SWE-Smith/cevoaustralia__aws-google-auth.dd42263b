@@ -344,10 +344,8 @@ class Google:
 
     @staticmethod
     def check_extra_step(response):
-        extra_step = response.find(text='This extra step shows that it’s really you trying to sign in')
-        if extra_step:
-            if response.find(id='contactAdminMessage'):
-                raise ValueError(response.find(id='contactAdminMessage').text)
+        """TODO: Implement this function"""
+        pass
 
     def parse_saml(self):
         if self.session_state is None:
