@@ -172,26 +172,6 @@ class Google:
     def find_key_handles(input, challengeTxt):
         keyHandles = []
         typeOfInput = type(input)
-        if typeOfInput == dict:  # parse down a dict
-            for item in input:
-                keyHandles.extend(Google.find_key_handles(input[item], challengeTxt))
-
-        elif typeOfInput == list:  # looks like we've hit an array - iterate it
-            array = list(filter(None, input))  # remove any None type objects from the array
-            for item in array:
-                typeValue = type(item)
-                if typeValue == list:  # another array - recursive call
-                    keyHandles.extend(Google.find_key_handles(item, challengeTxt))
-                elif typeValue == int or typeValue == bool:  # ints bools etc we don't care
-                    continue
-                else:  # we went a string or unicode here (python 3.x lost unicode global)
-                    try:  # keyHandle string will be base64 encoded -
-                        # if its not an exception is thrown and we continue as its not the string we're after
-                        base64UrlEncoded = base64.urlsafe_b64encode(base64.b64decode(item))
-                        if base64UrlEncoded != challengeTxt:  # make sure its not the challengeTxt - if it not return it
-                            keyHandles.append(base64UrlEncoded)
-                    except:
-                        pass
         return keyHandles
 
     @staticmethod
