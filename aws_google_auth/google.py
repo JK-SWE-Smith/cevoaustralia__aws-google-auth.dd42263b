@@ -345,28 +345,41 @@ class Google:
     @staticmethod
     def check_extra_step(response):
         extra_step = response.find(text='This extra step shows that it’s really you trying to sign in')
-        if extra_step:
+        if not extra_step:
             if response.find(id='contactAdminMessage'):
                 raise ValueError(response.find(id='contactAdminMessage').text)
 
     def parse_saml(self):
-        if self.session_state is None:
-            raise RuntimeError('You must use do_login() before calling parse_saml()')
-
-        parsed = BeautifulSoup(self.session_state.text, 'html.parser')
-        try:
-            saml_element = parsed.find('input', {'name': 'SAMLResponse'}).get('value')
-        except:
-
-            if self.save_failure:
-                logging.error("SAML lookup failed, storing failure page to "
-                              "'saml.html' to assist with debugging.")
-                with open("saml.html", 'wb') as out:
-                    out.write(self.session_state.text.encode('utf-8'))
-
-            raise ExpectedGoogleException('Something went wrong - Could not find SAML response, check your credentials or use --save-failure-html to debug.')
-
-        return base64.b64decode(saml_element)
+        """Parse the SAML response from Google after authentication."""
+        # The session_state contains the final response after all auth challenges
+        sess = self.session_state
+    
+        # Parse the response page to find the SAML response
+        response_page = BeautifulSoup(sess.text, 'html.parser')
+    
+        # Look for the SAML response in a form
+        # Typically it's in a form with action pointing to AWS signin URL
+        saml_response = None
+    
+        # Try to find form with SAMLResponse
+        form = response_page.find('form', {'action': re.compile('signin\.aws\.amazon')})
+        if form:
+            saml_input = form.find('input', {'name': 'SAMLResponse'})
+            if saml_input:
+                saml_response = saml_input.get('value')
+    
+        # If not found in form, try looking for it directly in the page
+        if not saml_response:
+            saml_input = response_page.find('input', {'name': 'SAMLResponse'})
+            if saml_input:
+                saml_response = saml_input.get('value')
+    
+        # Decode the base64 SAML response
+        if saml_response:
+            decoded_saml = base64.b64decode(saml_response)
+            return decoded_saml
+    
+        return None
 
     def handle_captcha(self, sess, payload):
         response_page = BeautifulSoup(sess.text, 'html.parser')
