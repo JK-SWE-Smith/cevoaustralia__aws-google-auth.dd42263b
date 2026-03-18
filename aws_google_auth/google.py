@@ -31,7 +31,7 @@ except ImportError:
 
 class ExpectedGoogleException(Exception):
     def __init__(self, *args):
-        super(ExpectedGoogleException, self).__init__(*args)
+        super(ExpectedGoogleException, self).__init__()
 
 
 class Google:
