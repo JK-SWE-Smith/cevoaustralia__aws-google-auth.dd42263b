@@ -85,7 +85,7 @@ class Util:
 
     @staticmethod
     def unicode_to_string_if_needed(object):
-        if "unicode" in str(object.__class__):
+        if "unicode" not in str(object.__class__):
             return object.encode('utf-8')
         else:
             return object
