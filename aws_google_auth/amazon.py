@@ -75,14 +75,28 @@ class Amazon:
         print(formatted)
 
     @property
+    @property
     def roles(self):
+        """Parse the SAML assertion and return a dictionary of roles."""
         doc = etree.fromstring(self.saml_xml)
-        roles = {}
-        for x in doc.xpath('//*[@Name = "https://aws.amazon.com/SAML/Attributes/Role"]//text()'):
-            if "arn:aws:iam:" in x or "arn:aws-us-gov:iam:" in x:
-                res = x.split(',')
-                roles[res[0]] = res[1]
-        return roles
+    
+        roles_dict = {}
+    
+        # Look for Attribute with Name containing "Role"
+        for attribute in doc.iter(tag='{urn:oasis:names:tc:SAML:2.0:assertion}Attribute'):
+            attr_name = attribute.get('Name')
+            if attr_name and 'Role' in attr_name:
+                for value in attribute.iter(tag='{urn:oasis:names:tc:SAML:2.0:assertion}AttributeValue'):
+                    role_value = value.text
+                    # Format is: role_arn,principal_arn
+                    if role_value:
+                        parts = role_value.split(',')
+                        if len(parts) == 2:
+                            role_arn = parts[0]
+                            principal_arn = parts[1]
+                            roles_dict[role_arn] = principal_arn
+    
+        return roles_dict
 
     def assume_role(self, role, principal, saml_assertion, duration=None, auto_duration=True):
         sts_call_vars = {
