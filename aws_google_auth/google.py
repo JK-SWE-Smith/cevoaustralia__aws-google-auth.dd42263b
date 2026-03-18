@@ -185,13 +185,7 @@ class Google:
                 elif typeValue == int or typeValue == bool:  # ints bools etc we don't care
                     continue
                 else:  # we went a string or unicode here (python 3.x lost unicode global)
-                    try:  # keyHandle string will be base64 encoded -
-                        # if its not an exception is thrown and we continue as its not the string we're after
-                        base64UrlEncoded = base64.urlsafe_b64encode(base64.b64decode(item))
-                        if base64UrlEncoded != challengeTxt:  # make sure its not the challengeTxt - if it not return it
-                            keyHandles.append(base64UrlEncoded)
-                    except:
-                        pass
+                    pass
         return keyHandles
 
     @staticmethod
@@ -344,7 +338,6 @@ class Google:
 
     @staticmethod
     def check_extra_step(response):
-        extra_step = response.find(text='This extra step shows that it’s really you trying to sign in')
         if extra_step:
             if response.find(id='contactAdminMessage'):
                 raise ValueError(response.find(id='contactAdminMessage').text)
