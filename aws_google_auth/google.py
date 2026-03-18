@@ -31,7 +31,7 @@ except ImportError:
 
 class ExpectedGoogleException(Exception):
     def __init__(self, *args):
-        super(ExpectedGoogleException, self).__init__(*args)
+        super(ExpectedGoogleException, self).__init__()
 
 
 class Google:
@@ -63,37 +63,6 @@ class Google:
     def login_url(self):
         return self.base_url + "/o/saml2/initsso?idpid={}&spid={}&forceauthn=false".format(
             self.config.idp_id, self.config.sp_id)
-
-    def check_for_failure(self, sess):
-
-        if isinstance(sess.reason, bytes):
-            # We attempt to decode utf-8 first because some servers
-            # choose to localize their reason strings. If the string
-            # isn't utf-8, we fall back to iso-8859-1 for all other
-            # encodings. (See PR #3538)
-            try:
-                reason = sess.reason.decode('utf-8')
-            except UnicodeDecodeError:
-                reason = sess.reason.decode('iso-8859-1')
-        else:
-            reason = sess.reason
-
-        if sess.status_code == 403:
-            raise ExpectedGoogleException(u'{} accessing {}'.format(
-                reason, sess.url))
-
-        try:
-            sess.raise_for_status()
-        except HTTPError as ex:
-
-            if self.save_failure:
-                logging.exception("Saving failure trace in 'failure.html'", ex)
-                with open("failure.html", 'w') as out:
-                    out.write(sess.text)
-
-            raise ex
-
-        return sess
 
     def _save_file_name(self, url):
         filename = url.split('://')[1].split('?')[0].replace("accounts.google", "ac.go").replace("/", "~")
@@ -167,32 +136,6 @@ class Google:
             return None
         else:
             return error.text
-
-    @staticmethod
-    def find_key_handles(input, challengeTxt):
-        keyHandles = []
-        typeOfInput = type(input)
-        if typeOfInput == dict:  # parse down a dict
-            for item in input:
-                keyHandles.extend(Google.find_key_handles(input[item], challengeTxt))
-
-        elif typeOfInput == list:  # looks like we've hit an array - iterate it
-            array = list(filter(None, input))  # remove any None type objects from the array
-            for item in array:
-                typeValue = type(item)
-                if typeValue == list:  # another array - recursive call
-                    keyHandles.extend(Google.find_key_handles(item, challengeTxt))
-                elif typeValue == int or typeValue == bool:  # ints bools etc we don't care
-                    continue
-                else:  # we went a string or unicode here (python 3.x lost unicode global)
-                    try:  # keyHandle string will be base64 encoded -
-                        # if its not an exception is thrown and we continue as its not the string we're after
-                        base64UrlEncoded = base64.urlsafe_b64encode(base64.b64decode(item))
-                        if base64UrlEncoded != challengeTxt:  # make sure its not the challengeTxt - if it not return it
-                            keyHandles.append(base64UrlEncoded)
-                    except:
-                        pass
-        return keyHandles
 
     @staticmethod
     def find_app_id(inputString):
@@ -708,171 +651,3 @@ class Google:
 
         # Submit Configuration
         return self.post(challenge_url, data=payload)
-
-    def handle_iap(self, sess):
-        response_page = BeautifulSoup(sess.text, 'html.parser')
-        challenge_url = sess.url.split("?")[0]
-        phone_number = input('Enter your phone number:') or None
-
-        while True:
-            try:
-                choice = int(
-                    input(
-                        'Type 1 to receive a code by SMS or 2 for a voice call:'
-                    ))
-                if choice not in [1, 2]:
-                    raise ValueError
-            except ValueError:
-                logging.error("Not a valid (integer) option, try again")
-                continue
-            else:
-                if choice == 1:
-                    send_method = 'SMS'
-                elif choice == 2:
-                    send_method = 'VOICE'
-                else:
-                    continue
-                break
-
-        payload = {
-            'challengeId':
-            response_page.find('input', {
-                'name': 'challengeId'
-            }).get('value'),
-            'challengeType':
-            response_page.find('input', {
-                'name': 'challengeType'
-            }).get('value'),
-            'continue':
-            self.cont,
-            'scc':
-            response_page.find('input', {
-                'name': 'scc'
-            }).get('value'),
-            'sarp':
-            response_page.find('input', {
-                'name': 'sarp'
-            }).get('value'),
-            'checkedDomains':
-            response_page.find('input', {
-                'name': 'checkedDomains'
-            }).get('value'),
-            'pstMsg':
-            response_page.find('input', {
-                'name': 'pstMsg'
-            }).get('value'),
-            'TL':
-            response_page.find('input', {
-                'name': 'TL'
-            }).get('value'),
-            'gxf':
-            response_page.find('input', {
-                'name': 'gxf'
-            }).get('value'),
-            'phoneNumber':
-            phone_number,
-            'sendMethod':
-            send_method,
-        }
-
-        # Submit phone number and desired method (SMS or voice call)
-        sess = self.post(challenge_url, data=payload)
-
-        response_page = BeautifulSoup(sess.text, 'html.parser')
-        challenge_url = sess.url.split("?")[0]
-
-        token = input("Enter " + send_method + " token: G-") or None
-
-        payload = {
-            'challengeId':
-            response_page.find('input', {
-                'name': 'challengeId'
-            }).get('value'),
-            'challengeType':
-            response_page.find('input', {
-                'name': 'challengeType'
-            }).get('value'),
-            'continue':
-            response_page.find('input', {
-                'name': 'continue'
-            }).get('value'),
-            'scc':
-            response_page.find('input', {
-                'name': 'scc'
-            }).get('value'),
-            'sarp':
-            response_page.find('input', {
-                'name': 'sarp'
-            }).get('value'),
-            'checkedDomains':
-            response_page.find('input', {
-                'name': 'checkedDomains'
-            }).get('value'),
-            'pstMsg':
-            response_page.find('input', {
-                'name': 'pstMsg'
-            }).get('value'),
-            'TL':
-            response_page.find('input', {
-                'name': 'TL'
-            }).get('value'),
-            'gxf':
-            response_page.find('input', {
-                'name': 'gxf'
-            }).get('value'),
-            'pin':
-            token,
-        }
-
-        # Submit SMS/VOICE token
-        return self.post(challenge_url, data=payload)
-
-    def handle_selectchallenge(self, sess):
-        response_page = BeautifulSoup(sess.text, 'html.parser')
-
-        challenges = []
-        for i in response_page.select('form[data-challengeentry]'):
-            action = i.attrs.get("action")
-
-            if "challenge/totp/" in action:
-                challenges.append(['TOTP (Google Authenticator)', i.attrs.get("data-challengeentry")])
-            elif "challenge/ipp/" in action:
-                challenges.append(['SMS', i.attrs.get("data-challengeentry")])
-            elif "challenge/iap/" in action:
-                challenges.append(['SMS other phone', i.attrs.get("data-challengeentry")])
-            elif "challenge/sk/" in action:
-                challenges.append(['YubiKey', i.attrs.get("data-challengeentry")])
-            elif "challenge/az/" in action:
-                challenges.append(['Google Prompt', i.attrs.get("data-challengeentry")])
-
-        print('Choose MFA method from available:')
-        for i, mfa in enumerate(challenges, start=1):
-            print("{}: {}".format(i, mfa[0]))
-
-        selected_challenge = input("Enter MFA choice number (1): ") or None
-
-        if selected_challenge is not None and int(selected_challenge) <= len(challenges):
-            selected_challenge = int(selected_challenge) - 1
-        else:
-            selected_challenge = 0
-
-        challenge_id = challenges[selected_challenge][1]
-        print("MFA Type Chosen: {}".format(challenges[selected_challenge][0]))
-
-        # We need the specific form of the challenge chosen
-        challenge_form = response_page.find(
-            'form', {'data-challengeentry': challenge_id})
-
-        payload = {}
-        for tag in challenge_form.find_all('input'):
-            if tag.get('name') is None:
-                continue
-
-            payload[tag.get('name')] = tag.get('value')
-
-        if response_page.find('input', {'name': 'TrustDevice'}) is not None:
-            payload['TrustDevice'] = 'on'
-
-        # POST to google with the chosen challenge
-        return self.post(
-            self.base_url + challenge_form.get('action'), data=payload)
