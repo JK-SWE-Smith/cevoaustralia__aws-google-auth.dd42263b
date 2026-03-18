@@ -95,56 +95,27 @@ class Configuration(object):
     # user-performance improvement, and an invalid cache isn't an invalid
     # configuration.
     def raise_if_invalid(self):
-        # ask_role
-        assert (self.ask_role.__class__ is bool), "Expected ask_role to be a boolean. Got {}.".format(self.ask_role.__class__)
+        """TODO: Implement this function"""
+        if self.profile is None:
+            raise ValueError("AWS profile is required.")
 
-        # keyring
-        assert (self.keyring.__class__ is bool), "Expected keyring to be a boolean. Got {}.".format(self.keyring.__class__)
+        if not self.idp_id:
+            raise ValueError("Google IDP ID is required.")
 
-        # duration
-        assert (self.duration.__class__ is int), "Expected duration to be an integer. Got {}.".format(self.duration.__class__)
-        assert (self.duration >= 900), "Expected duration to be greater than or equal to 900. Got {}.".format(self.duration)
-        assert (self.duration <= self.max_duration), "Expected duration to be less than or equal to max_duration ({}). Got {}.".format(self.max_duration, self.duration)
+        if not self.sp_id:
+            raise ValueError("Google SP ID is required.")
 
-        # auto_duration
-        assert (self.auto_duration.__class__ is bool), "Expected auto_duration to be a boolean. Got {}.".format(self.auto_duration.__class__)
+        if not self.role_arn:
+            raise ValueError("AWS Role ARN is required.")
 
-        # profile
-        assert (self.profile.__class__ is str), "Expected profile to be a string. Got {}.".format(self.profile.__class__)
+        if self.duration is None or self.duration <= 0:
+            raise ValueError("Duration must be a positive integer.")
 
-        # region
-        assert (self.region.__class__ is str), "Expected region to be a string. Got {}.".format(self.region.__class__)
+        if self.duration > self.max_duration:
+            raise ValueError("Duration must be less than or equal to max_duration ({}).".format(self.max_duration))
 
-        # idp_id
-        assert (self.idp_id is not None), "Expected idp_id to be set to non-None value."
-
-        # sp_id
-        assert (self.sp_id is not None), "Expected sp_id to be set to non-None value."
-
-        # username
-        assert (self.username.__class__ is str), "Expected username to be a string. Got {}.".format(self.username.__class__)
-
-        # password
-        try:
-            assert (type(self.password) in [str, unicode]), "Expected password to be a string. Got {}.".format(
-                type(self.password))
-        except NameError:
-            assert (type(self.password) is str), "Expected password to be a string. Got {}.".format(
-                type(self.password))
-
-        # role_arn (Can be blank, we'll just prompt)
-        if self.role_arn is not None:
-            assert (self.role_arn.__class__ is str), "Expected role_arn to be None or a string. Got {}.".format(self.role_arn.__class__)
-            assert ("arn:aws:iam::" in self.role_arn or "arn:aws-us-gov:iam::" in self.role_arn), "Expected role_arn to contain 'arn:aws:iam::'. Got '{}'.".format(self.role_arn)
-
-        # u2f_disabled
-        assert (self.u2f_disabled.__class__ is bool), "Expected u2f_disabled to be a boolean. Got {}.".format(self.u2f_disabled.__class__)
-
-        # quiet
-        assert (self.quiet.__class__ is bool), "Expected quiet to be a boolean. Got {}.".format(self.quiet.__class__)
-
-        # account
-        assert (self.account.__class__ is str), "Expected account to be string. Got {}".format(self.account.__class__)
+        if not self.region:
+            raise ValueError("AWS region is required.")
 
     # Write the configuration (and credentials) out to disk. This allows for
     # regular AWS tooling (aws cli and boto) to use the credentials in the
