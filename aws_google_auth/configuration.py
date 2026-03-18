@@ -20,7 +20,6 @@ class Configuration(object):
         self.options = {}
         self.__boto_session = botocore.session.Session()
 
-        # Set up some defaults. These can be overridden as fit.
         self.ask_role = False
         self.keyring = False
         self.duration = self.max_duration
@@ -38,7 +37,7 @@ class Configuration(object):
         self.print_creds = False
         self.quiet = False
         self.bg_response = None
-        self.account = ""
+        self.account = None
 
     # For the "~/.aws/config" file, we use the format "[profile testing]"
     # for the 'testing' profile. The credential file will just be "[testing]"
