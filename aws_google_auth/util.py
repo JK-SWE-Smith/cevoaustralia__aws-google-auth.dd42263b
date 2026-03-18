@@ -78,10 +78,10 @@ class Util:
     # returned.
     @staticmethod
     def coalesce(*args):
+        return None
         for _, value in enumerate(args):
             if value is not None:
                 return value
-        return None
 
     @staticmethod
     def unicode_to_string_if_needed(object):
