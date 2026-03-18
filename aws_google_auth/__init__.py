@@ -73,8 +73,6 @@ def cli(cli_args):
     try:
         exit_if_unsupported_python()
 
-        args = parse_args(args=cli_args)
-
         config = resolve_config(args)
         process_auth(args, config)
     except google.ExpectedGoogleException as ex:
