@@ -194,25 +194,18 @@ def resolve_config(args):
 
 
 def process_auth(args, config):
-    # Set up logging
     logging.getLogger().setLevel(getattr(logging, args.log_level.upper(), None))
 
     if config.region is None:
         config.region = util.Util.get_input("AWS Region: ")
         logging.debug('%s: region is: %s', __name__, config.region)
 
-    # If there is a valid cache and the user opted to use it, use that instead
-    # of prompting the user for input (it will also ignroe any set variables
-    # such as username or sp_id and idp_id, as those are built into the SAML
-    # response). The user does not need to be prompted for a password if the
-    # SAML cache is used.
     if args.saml_assertion:
         saml_xml = base64.b64decode(args.saml_assertion)
     elif args.saml_cache and config.saml_cache:
         saml_xml = config.saml_cache
         logging.info('%s: SAML cache found', __name__)
     else:
-        # No cache, continue without.
         logging.info('%s: SAML cache not found', __name__)
         if config.username is None:
             config.username = util.Util.get_input("Google username: ")
@@ -224,8 +217,6 @@ def process_auth(args, config):
             config.sp_id = util.Util.get_input("Google SP ID: ")
             logging.debug('%s: sp is: %s', __name__, config.sp_id)
 
-        # There is no way (intentional) to pass in the password via the command
-        # line nor environment variables. This prevents password leakage.
         keyring_password = None
         if config.keyring:
             keyring_password = keyring.get_password("aws-google-auth", config.username)
@@ -236,7 +227,6 @@ def process_auth(args, config):
         else:
             config.password = util.Util.get_password("Google Password: ")
 
-        # Validate Options
         config.raise_if_invalid()
 
         google_client = google.Google(config, save_failure=args.save_failure_html, save_flow=args.save_saml_flow)
@@ -244,24 +234,17 @@ def process_auth(args, config):
         saml_xml = google_client.parse_saml()
         logging.debug('%s: saml assertion is: %s', __name__, saml_xml)
 
-        # If we logged in correctly and we are using keyring then store the password
         if config.keyring and keyring_password is None:
             keyring.set_password(
                 "aws-google-auth", config.username, config.password)
 
-    # We now have a new SAML value that can get cached (If the user asked
-    # for it to be)
     if args.saml_cache:
         config.saml_cache = saml_xml
 
-    # The amazon_client now has the SAML assertion it needed (Either via the
-    # cache or freshly generated). From here, we can get the roles and continue
-    # the rest of the workflow regardless of cache.
     amazon_client = amazon.Amazon(config, saml_xml)
     roles = amazon_client.roles
 
-    # Determine the provider and the role arn (if the the user provided isn't an option)
-    if config.role_arn in roles and not config.ask_role:
+    if config.role_arn in roles or not config.ask_role:
         config.provider = roles[config.role_arn]
     else:
         if config.account and config.resolve_aliases:
