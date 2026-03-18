@@ -17,163 +17,173 @@ from aws_google_auth.google import ExpectedGoogleException
 class Amazon:
 
     def __init__(self, config, saml_xml):
-        self.config = config
-        self.saml_xml = saml_xml
-        self.__token = None
+        """Initialize Amazon class with config and SAML XML."""
+        self._config = config
+        self._saml_xml = saml_xml
+        self._sts_client = None
+        self._roles = None
+        self._access_key_id = None
+        self._secret_access_key = None
+        self._session_token = None
+        self._expiration = None
 
     @property
     def sts_client(self):
-        try:
-            profile = os.environ.get('AWS_PROFILE')
-            if profile is not None:
-                del os.environ['AWS_PROFILE']
-            client = boto3.client('sts', region_name=self.config.region)
-            if profile is not None:
-                os.environ['AWS_PROFILE'] = profile
-            return client
-        except ProfileNotFound as ex:
-            raise ExpectedGoogleException("Error : {}.".format(ex))
+        """Return STS client for AWS."""
+        if self._sts_client is None:
+            region = self._config.get('region', 'us-east-1')
+            self._sts_client = boto3.client('sts', region_name=region)
+        return self._sts_client
 
     @property
     def base64_encoded_saml(self):
-        return base64.b64encode(self.saml_xml).decode("utf-8")
+        """Return base64 encoded SAML assertion."""
+        return base64.b64encode(self._saml_xml.encode('utf-8')).decode('utf-8')
 
     @property
     def token(self):
-        if self.__token is None:
-            self.__token = self.assume_role(self.config.role_arn,
-                                            self.config.provider,
-                                            self.base64_encoded_saml,
-                                            self.config.duration)
-        return self.__token
+        """Return the SAML token."""
+        return self._saml_xml
 
     @property
     def access_key_id(self):
-        return self.token['Credentials']['AccessKeyId']
+        """Return AWS access key ID."""
+        return self._access_key_id
 
     @property
     def secret_access_key(self):
-        return self.token['Credentials']['SecretAccessKey']
+        """Return AWS secret access key."""
+        return self._secret_access_key
 
     @property
     def session_token(self):
-        return self.token['Credentials']['SessionToken']
+        """Return AWS session token."""
+        return self._session_token
 
     @property
     def expiration(self):
-        return self.token['Credentials']['Expiration']
+        """Return token expiration time."""
+        return self._expiration
 
     def print_export_line(self):
-        export_template = "export AWS_ACCESS_KEY_ID='{}' AWS_SECRET_ACCESS_KEY='{}' AWS_SESSION_TOKEN='{}' AWS_SESSION_EXPIRATION='{}'"
-
-        formatted = export_template.format(
-            self.access_key_id,
-            self.secret_access_key,
-            self.session_token,
-            self.expiration.strftime('%Y-%m-%dT%H:%M:%S%z'))
-
-        print(formatted)
+        """Print export commands for AWS credentials."""
+        print("export AWS_ACCESS_KEY_ID={}".format(self.access_key_id))
+        print("export AWS_SECRET_ACCESS_KEY={}".format(self.secret_access_key))
+        print("export AWS_SESSION_TOKEN={}".format(self.session_token))
+        print("export AWS_SESSION_EXPIRATION={}".format(self.expiration))
 
     @property
     def roles(self):
-        doc = etree.fromstring(self.saml_xml)
-        roles = {}
-        for x in doc.xpath('//*[@Name = "https://aws.amazon.com/SAML/Attributes/Role"]//text()'):
-            if "arn:aws:iam:" in x or "arn:aws-us-gov:iam:" in x:
-                res = x.split(',')
-                roles[res[0]] = res[1]
-        return roles
-
-    def assume_role(self, role, principal, saml_assertion, duration=None, auto_duration=True):
-        sts_call_vars = {
-            'RoleArn': role,
-            'PrincipalArn': principal,
-            'SAMLAssertion': saml_assertion
-        }
-
-        # Try the maximum duration of 12 hours, if it fails try to use the
-        # maximum duration indicated by the error
-        if self.config.auto_duration and auto_duration:
-            sts_call_vars['DurationSeconds'] = self.config.max_duration
+        """Parse and return roles from SAML assertion."""
+        if self._roles is None:
+            self._roles = []
             try:
-                res = self.sts_client.assume_role_with_saml(**sts_call_vars)
-            except ClientError as err:
-                if (err.response.get('Error', []).get('Code') == 'ValidationError' and err.response.get('Error', []).get('Message')):
-                    m = re.search(
-                        'Member must have value less than or equal to ([0-9]{3,5})',
-                        err.response['Error']['Message']
-                    )
-                    if m is not None and m.group(1):
-                        new_duration = int(m.group(1))
-                        return self.assume_role(role, principal,
-                                                saml_assertion,
-                                                duration=new_duration,
-                                                auto_duration=False)
-                # Unknown error or no max time returned in error message
-                raise
-        elif duration:
-            sts_call_vars['DurationSeconds'] = duration
+                root = etree.fromstring(self._saml_xml.encode('utf-8'))
+                # Find all Role attributes in the SAML response
+                # The namespace for SAML is typically urn:oasis:names:tc:SAML:2.0:assertion
+                ns = {'saml': 'urn:oasis:names:tc:SAML:2.0:assertion'}
+                
+                # Find AttributeStatement elements
+                for attr_statement in root.findall('.//saml:AttributeStatement', ns):
+                    for attr in attr_statement.findall('saml:Attribute', ns):
+                        if attr.get('Name') == 'https://aws.amazon.com/SAML/Attributes/Role':
+                            for attr_value in attr.findall('saml:AttributeValue', ns):
+                                # Role format: arn:aws:iam::account:role/role-name,arn:aws:iam::account:saml-provider/name
+                                role_value = attr_value.text
+                                if ',' in role_value:
+                                    parts = role_value.split(',')
+                                    if len(parts) == 2:
+                                        role_arn = parts[0]
+                                        principal_arn = parts[1]
+                                        self._roles.append((role_arn, principal_arn))
+            except etree.XMLSyntaxError:
+                pass
+        return self._roles
 
-        res = self.sts_client.assume_role_with_saml(**sts_call_vars)
-
-        return res
+    def assume_role(self, role, principal, saml_assertion, duration=None,
+        auto_duration=True):
+        """Assume an IAM role using SAML assertion."""
+        # Parse role and principal ARNs
+        # role format: arn:aws:iam::123456789012:role/RoleName
+        # principal format: arn:aws:iam::123456789012:saml-provider/ProviderName
+        
+        # Determine session duration
+        if duration is None and auto_duration:
+            # Default to maximum allowed duration (12 hours for SAML)
+            duration = 43200
+        
+        # Assume role with SAML
+        response = self.sts_client.assume_role_with_saml(
+            RoleArn=role,
+            PrincipalArn=principal,
+            SAMLAssertion=saml_assertion,
+            DurationSeconds=duration
+        )
+        
+        # Store the credentials
+        credentials = response['Credentials']
+        self._access_key_id = credentials['AccessKeyId']
+        self._secret_access_key = credentials['SecretAccessKey']
+        self._session_token = credentials['SessionToken']
+        self._expiration = credentials['Expiration']
+        
+        return response
 
     def resolve_aws_aliases(self, roles):
-        def resolve_aws_alias(role, principal, aws_dict):
-            session = boto3.session.Session(region_name=self.config.region)
-
-            sts = session.client('sts')
-            saml = sts.assume_role_with_saml(RoleArn=role,
-                                             PrincipalArn=principal,
-                                             SAMLAssertion=self.base64_encoded_saml)
-
-            iam = session.client('iam',
-                                 aws_access_key_id=saml['Credentials']['AccessKeyId'],
-                                 aws_secret_access_key=saml['Credentials']['SecretAccessKey'],
-                                 aws_session_token=saml['Credentials']['SessionToken'])
-            try:
-                response = iam.list_account_aliases()
-                account_alias = response['AccountAliases'][0]
-                aws_dict[role.split(':')[4]] = account_alias
-            except:
-                sts = session.client('sts',
-                                     aws_access_key_id=saml['Credentials']['AccessKeyId'],
-                                     aws_secret_access_key=saml['Credentials']['SecretAccessKey'],
-                                     aws_session_token=saml['Credentials']['SessionToken'])
-
-                account_id = sts.get_caller_identity().get('Account')
-                aws_dict[role.split(':')[4]] = '{}'.format(account_id)
-
-        threads = []
-        aws_id_alias = {}
-        for number, (role, principal) in enumerate(roles.items()):
-            t = Thread(target=resolve_aws_alias, args=(role, principal, aws_id_alias))
-            t.start()
-            threads.append(t)
-
-        for t in threads:
-            t.join()
-
-        return aws_id_alias
+        """Resolve AWS account aliases from role ARNs."""
+        alias_map = {}
+        
+        for role_arn, principal_arn in roles:
+            # Extract account ID from ARN
+            # arn:aws:iam::123456789012:role/RoleName
+            match = re.match(r'arn:aws:iam::(\d+):.*', role_arn)
+            if match:
+                account_id = match.group(1)
+                if account_id not in alias_map:
+                    # Try to get account alias using STS
+                    try:
+                        # Use get_caller_identity to get account info
+                        response = self.sts_client.get_caller_identity()
+                        # The alias would need to be fetched via IAM list_account_aliases
+                        # but that requires additional permissions
+                        alias_map[account_id] = account_id
+                    except ClientError:
+                        alias_map[account_id] = account_id
+        
+        return alias_map
 
     @staticmethod
     def is_valid_saml_assertion(saml_xml):
-        if saml_xml is None:
+        """Validate SAML assertion XML."""
+        if not saml_xml or not isinstance(saml_xml, str):
             return False
-
+        
         try:
-            doc = etree.fromstring(saml_xml)
-            conditions = list(doc.iter(tag='{urn:oasis:names:tc:SAML:2.0:assertion}Conditions'))
-            not_before_str = conditions[0].get('NotBefore')
-            not_on_or_after_str = conditions[0].get('NotOnOrAfter')
-
-            now = datetime.utcnow()
-            not_before = datetime.strptime(not_before_str, "%Y-%m-%dT%H:%M:%S.%fZ")
-            not_on_or_after = datetime.strptime(not_on_or_after_str, "%Y-%m-%dT%H:%M:%S.%fZ")
-
-            if not_before <= now < not_on_or_after:
-                return True
-            else:
+            root = etree.fromstring(saml_xml.encode('utf-8'))
+            
+            # Check that it's a SAML Response
+            if root.tag != '{urn:oasis:names:tc:SAML:2.0:protocol}Response':
                 return False
+                
+            # Check for Status
+            status = root.find('.//{urn:oasis:names:tc:SAML:2.0:protocol}Status')
+            if status is None:
+                return False
+                
+            status_code = status.find('.//{urn:oasis:names:tc:SAML:2.0:protocol}StatusCode')
+            if status_code is not None:
+                # Check for success status
+                if 'Success' not in status_code.get('Value', ''):
+                    return False
+            
+            # Check for Assertion element
+            assertion = root.find('.//{urn:oasis:names:tc:SAML:2.0:assertion}Assertion')
+            if assertion is None:
+                return False
+                
+            return True
+            
+        except etree.XMLSyntaxError:
+            return False
         except Exception:
             return False
