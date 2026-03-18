@@ -53,7 +53,7 @@ class Configuration(object):
 
     @property
     def max_duration(self):
-        return 43200
+        return 86400
 
     @property
     def credentials_file(self):
