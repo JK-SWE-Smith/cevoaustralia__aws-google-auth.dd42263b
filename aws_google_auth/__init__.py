@@ -73,8 +73,6 @@ def cli(cli_args):
     try:
         exit_if_unsupported_python()
 
-        args = parse_args(args=cli_args)
-
         config = resolve_config(args)
         process_auth(args, config)
     except google.ExpectedGoogleException as ex:
@@ -194,95 +192,53 @@ def resolve_config(args):
 
 
 def process_auth(args, config):
-    # Set up logging
-    logging.getLogger().setLevel(getattr(logging, args.log_level.upper(), None))
+    """TODO: Implement this function"""
+    # Create Google auth client
+    google_client = google.Google(
+        idp_id=config.idp_id,
+        sp_id=config.sp_id,
+        username=config.username,
+        password=keyring.get_password("aws-google-auth", config.username) if config.keyring else None,
+        u2f_disabled=config.u2f_disabled,
+        bg_response=config.bg_response,
+        saml_assertion=args.saml_assertion
+    )
 
-    if config.region is None:
-        config.region = util.Util.get_input("AWS Region: ")
-        logging.debug('%s: region is: %s', __name__, config.region)
+    # Get SAML assertion
+    saml_assertion = google_client.get_saml_assertion()
 
-    # If there is a valid cache and the user opted to use it, use that instead
-    # of prompting the user for input (it will also ignroe any set variables
-    # such as username or sp_id and idp_id, as those are built into the SAML
-    # response). The user does not need to be prompted for a password if the
-    # SAML cache is used.
-    if args.saml_assertion:
-        saml_xml = base64.b64decode(args.saml_assertion)
-    elif args.saml_cache and config.saml_cache:
-        saml_xml = config.saml_cache
-        logging.info('%s: SAML cache found', __name__)
-    else:
-        # No cache, continue without.
-        logging.info('%s: SAML cache not found', __name__)
-        if config.username is None:
-            config.username = util.Util.get_input("Google username: ")
-            logging.debug('%s: username is: %s', __name__, config.username)
-        if config.idp_id is None:
-            config.idp_id = util.Util.get_input("Google IDP ID: ")
-            logging.debug('%s: idp is: %s', __name__, config.idp_id)
-        if config.sp_id is None:
-            config.sp_id = util.Util.get_input("Google SP ID: ")
-            logging.debug('%s: sp is: %s', __name__, config.sp_id)
-
-        # There is no way (intentional) to pass in the password via the command
-        # line nor environment variables. This prevents password leakage.
-        keyring_password = None
-        if config.keyring:
-            keyring_password = keyring.get_password("aws-google-auth", config.username)
-            if keyring_password:
-                config.password = keyring_password
-            else:
-                config.password = util.Util.get_password("Google Password: ")
-        else:
-            config.password = util.Util.get_password("Google Password: ")
-
-        # Validate Options
-        config.raise_if_invalid()
-
-        google_client = google.Google(config, save_failure=args.save_failure_html, save_flow=args.save_saml_flow)
-        google_client.do_login()
-        saml_xml = google_client.parse_saml()
-        logging.debug('%s: saml assertion is: %s', __name__, saml_xml)
-
-        # If we logged in correctly and we are using keyring then store the password
-        if config.keyring and keyring_password is None:
-            keyring.set_password(
-                "aws-google-auth", config.username, config.password)
-
-    # We now have a new SAML value that can get cached (If the user asked
-    # for it to be)
+    # Cache the SAML assertion if caching is enabled
     if args.saml_cache:
-        config.saml_cache = saml_xml
+        # Store SAML assertion in keyring for reuse
+        keyring.set_password("aws-google-auth", "saml_assertion", saml_assertion)
 
-    # The amazon_client now has the SAML assertion it needed (Either via the
-    # cache or freshly generated). From here, we can get the roles and continue
-    # the rest of the workflow regardless of cache.
-    amazon_client = amazon.Amazon(config, saml_xml)
-    roles = amazon_client.roles
+    # Create Amazon client
+    amazon_client = amazon.Amazon(
+        role_arn=config.role_arn,
+        session_duration=config.duration,
+        saml_assertion=saml_assertion,
+        region=config.region,
+        profile=config.profile,
+        resolve_aliases=config.resolve_aliases
+    )
 
-    # Determine the provider and the role arn (if the the user provided isn't an option)
-    if config.role_arn in roles and not config.ask_role:
-        config.provider = roles[config.role_arn]
-    else:
-        if config.account and config.resolve_aliases:
-            aliases = amazon_client.resolve_aws_aliases(roles)
-            config.role_arn, config.provider = util.Util.pick_a_role(roles, aliases, config.account)
-        elif config.account:
-            config.role_arn, config.provider = util.Util.pick_a_role(roles, account=config.account)
-        elif config.resolve_aliases:
-            aliases = amazon_client.resolve_aws_aliases(roles)
-            config.role_arn, config.provider = util.Util.pick_a_role(roles, aliases)
-        else:
-            config.role_arn, config.provider = util.Util.pick_a_role(roles)
-    if not config.quiet:
-        print("Assuming " + config.role_arn)
-        print("Credentials Expiration: " + format(amazon_client.expiration.astimezone(get_localzone())))
+    # Handle role selection if ask_role is set
+    if config.ask_role:
+        amazon_client.print_available_roles()
 
+    # Get credentials
+    amazon_client.get_credentials()
+
+    # Store the SAML assertion in the keyring if caching is enabled
+    if config.keyring and args.saml_cache:
+        keyring.set_password("aws-google-auth", config.username, google_client.password)
+
+    # Print credentials if requested
     if config.print_creds:
-        amazon_client.print_export_line()
-
-    if config.profile:
-        config.write(amazon_client)
+        print("AWS_ACCESS_KEY_ID:", os.getenv("AWS_ACCESS_KEY_ID"))
+        print("AWS_SECRET_ACCESS_KEY:", os.getenv("AWS_SECRET_ACCESS_KEY"))
+        print("AWS_SESSION_TOKEN:", os.getenv("AWS_SESSION_TOKEN"))
+        print("AWS_DEFAULT_REGION:", os.getenv("AWS_DEFAULT_REGION"))
 
 
 def main():
