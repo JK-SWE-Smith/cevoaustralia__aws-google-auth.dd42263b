@@ -65,22 +65,20 @@ class Util:
                     print("Invalid choice, try again.")
 
     @staticmethod
-    def touch(file_name, mode=0o600):
-        flags = os.O_CREAT | os.O_APPEND
-        with os.fdopen(os.open(file_name, flags, mode)) as f:
-            try:
-                os.utime(file_name, None)
-            finally:
-                f.close()
+    @staticmethod
+    def touch(file_name, mode=384):
+        """TODO: Implement this function"""
+        # Create the file if it doesn't exist, or update timestamp if it does
+        with open(file_name, 'a'):
+            os.utime(file_name, None)
+        # Set the file permissions
+        os.chmod(file_name, mode)
 
     # This method returns the first non-None value in args. If all values are
     # None, None will be returned. If there are no arguments, None will be
     # returned.
     @staticmethod
     def coalesce(*args):
-        for _, value in enumerate(args):
-            if value is not None:
-                return value
         return None
 
     @staticmethod
