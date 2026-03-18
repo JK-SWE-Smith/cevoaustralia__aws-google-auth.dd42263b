@@ -76,7 +76,7 @@ def cli(cli_args):
         args = parse_args(args=cli_args)
 
         config = resolve_config(args)
-        process_auth(args, config)
+        process_auth(config, args)
     except google.ExpectedGoogleException as ex:
         print(ex)
         sys.exit(1)
