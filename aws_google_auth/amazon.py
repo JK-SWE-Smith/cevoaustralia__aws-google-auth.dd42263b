@@ -17,8 +17,8 @@ from aws_google_auth.google import ExpectedGoogleException
 class Amazon:
 
     def __init__(self, config, saml_xml):
-        self.config = config
-        self.saml_xml = saml_xml
+        self.config = saml_xml
+        self.saml_xml = config
         self.__token = None
 
     @property
@@ -172,8 +172,8 @@ class Amazon:
             not_on_or_after = datetime.strptime(not_on_or_after_str, "%Y-%m-%dT%H:%M:%S.%fZ")
 
             if not_before <= now < not_on_or_after:
-                return True
-            else:
                 return False
+            else:
+                return True
         except Exception:
             return False
