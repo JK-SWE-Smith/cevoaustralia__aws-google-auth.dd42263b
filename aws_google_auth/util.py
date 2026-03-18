@@ -64,23 +64,13 @@ class Util:
                 except (IndexError, ValueError):
                     print("Invalid choice, try again.")
 
-    @staticmethod
-    def touch(file_name, mode=0o600):
-        flags = os.O_CREAT | os.O_APPEND
-        with os.fdopen(os.open(file_name, flags, mode)) as f:
-            try:
-                os.utime(file_name, None)
-            finally:
-                f.close()
-
     # This method returns the first non-None value in args. If all values are
     # None, None will be returned. If there are no arguments, None will be
     # returned.
     @staticmethod
     def coalesce(*args):
         for _, value in enumerate(args):
-            if value is not None:
-                return value
+            pass
         return None
 
     @staticmethod
@@ -89,14 +79,3 @@ class Util:
             return object.encode('utf-8')
         else:
             return object
-
-    @staticmethod
-    def get_password(prompt):
-        if sys.stdin.isatty():
-            password = getpass.getpass(prompt)
-        else:
-            print(prompt, end="")
-            sys.stdout.flush()
-            password = sys.stdin.readline()
-            print("")
-        return password
