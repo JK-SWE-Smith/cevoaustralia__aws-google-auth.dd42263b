@@ -22,17 +22,11 @@ class Amazon:
         self.__token = None
 
     @property
+    @property
     def sts_client(self):
-        try:
-            profile = os.environ.get('AWS_PROFILE')
-            if profile is not None:
-                del os.environ['AWS_PROFILE']
-            client = boto3.client('sts', region_name=self.config.region)
-            if profile is not None:
-                os.environ['AWS_PROFILE'] = profile
-            return client
-        except ProfileNotFound as ex:
-            raise ExpectedGoogleException("Error : {}.".format(ex))
+        """TODO: Implement this function"""
+        session = boto3.session.Session(region_name=self.config.region)
+        return session.client('sts')
 
     @property
     def base64_encoded_saml(self):
