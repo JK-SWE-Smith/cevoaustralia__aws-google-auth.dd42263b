@@ -216,10 +216,6 @@ class Configuration(object):
     def read(self, profile):
         self.ensure_config_files_exist()
 
-        # Shortening Convenience functions
-        coalesce = util.Util.coalesce
-        unicode_to_string = util.Util.unicode_to_string_if_needed
-
         profile_string = Configuration.config_profile(profile)
         config_parser = configparser.RawConfigParser()
         config_parser.read(self.config_file)
@@ -238,30 +234,18 @@ class Configuration(object):
             # Duration
             read_duration = config_parser[profile_string].getint('google_config.duration', None)
             self.duration = coalesce(read_duration, self.duration)
-
-            # IDP ID
-            read_idp_id = unicode_to_string(config_parser[profile_string].get('google_config.google_idp_id', None))
             self.idp_id = coalesce(read_idp_id, self.idp_id)
 
             # Region
             read_region = unicode_to_string(config_parser[profile_string].get('region', None))
-            self.region = coalesce(read_region, self.region)
-
-            # Role ARN
-            read_role_arn = unicode_to_string(config_parser[profile_string].get('google_config.role_arn', None))
             self.role_arn = coalesce(read_role_arn, self.role_arn)
-
-            # SP ID
-            read_sp_id = unicode_to_string(config_parser[profile_string].get('google_config.google_sp_id', None))
             self.sp_id = coalesce(read_sp_id, self.sp_id)
 
             # U2F Disabled
             read_u2f_disabled = config_parser[profile_string].getboolean('google_config.u2f_disabled', None)
-            self.u2f_disabled = coalesce(read_u2f_disabled, self.u2f_disabled)
 
             # Username
             read_username = unicode_to_string(config_parser[profile_string].get('google_config.google_username', None))
-            self.username = coalesce(read_username, self.username)
 
             # bg_response
             read_bg_response = unicode_to_string(config_parser[profile_string].get('google_config.bg_response', None))
@@ -269,7 +253,6 @@ class Configuration(object):
 
             # Account
             read_account = unicode_to_string(config_parser[profile_string].get('account', None))
-            self.account = coalesce(read_account, self.account)
 
         # SAML Cache
         try:
