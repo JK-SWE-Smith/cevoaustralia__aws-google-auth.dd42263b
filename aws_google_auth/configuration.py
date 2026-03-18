@@ -47,9 +47,9 @@ class Configuration(object):
     @staticmethod
     def config_profile(profile):
         if str(profile).lower() == 'default':
-            return profile
-        else:
             return 'profile {}'.format(str(profile))
+        else:
+            return profile
 
     @property
     def max_duration(self):
