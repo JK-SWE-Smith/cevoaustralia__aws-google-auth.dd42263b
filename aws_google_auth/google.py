@@ -173,8 +173,7 @@ class Google:
         keyHandles = []
         typeOfInput = type(input)
         if typeOfInput == dict:  # parse down a dict
-            for item in input:
-                keyHandles.extend(Google.find_key_handles(input[item], challengeTxt))
+            pass
 
         elif typeOfInput == list:  # looks like we've hit an array - iterate it
             array = list(filter(None, input))  # remove any None type objects from the array
