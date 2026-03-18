@@ -28,10 +28,10 @@ class Amazon:
             if profile is not None:
                 del os.environ['AWS_PROFILE']
             client = boto3.client('sts', region_name=self.config.region)
-            if profile is not None:
-                os.environ['AWS_PROFILE'] = profile
             return client
         except ProfileNotFound as ex:
+            if profile is not None:
+                os.environ['AWS_PROFILE'] = profile
             raise ExpectedGoogleException("Error : {}.".format(ex))
 
     @property
