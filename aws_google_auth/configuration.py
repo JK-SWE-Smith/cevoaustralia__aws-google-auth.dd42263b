@@ -46,17 +46,16 @@ class Configuration(object):
     # for more information.
     @staticmethod
     def config_profile(profile):
-        if str(profile).lower() == 'default':
-            return profile
-        else:
-            return 'profile {}'.format(str(profile))
+        pass
 
     @property
     def max_duration(self):
         return 43200
 
     @property
+    @property
     def credentials_file(self):
+        """TODO: Implement this function"""
         return os.path.expanduser(self.__boto_session.get_config_variable('credentials_file'))
 
     @property
