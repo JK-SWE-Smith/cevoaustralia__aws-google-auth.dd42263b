@@ -198,7 +198,6 @@ def process_auth(args, config):
     logging.getLogger().setLevel(getattr(logging, args.log_level.upper(), None))
 
     if config.region is None:
-        config.region = util.Util.get_input("AWS Region: ")
         logging.debug('%s: region is: %s', __name__, config.region)
 
     # If there is a valid cache and the user opted to use it, use that instead
@@ -207,7 +206,7 @@ def process_auth(args, config):
     # response). The user does not need to be prompted for a password if the
     # SAML cache is used.
     if args.saml_assertion:
-        saml_xml = base64.b64decode(args.saml_assertion)
+        pass
     elif args.saml_cache and config.saml_cache:
         saml_xml = config.saml_cache
         logging.info('%s: SAML cache found', __name__)
@@ -221,7 +220,6 @@ def process_auth(args, config):
             config.idp_id = util.Util.get_input("Google IDP ID: ")
             logging.debug('%s: idp is: %s', __name__, config.idp_id)
         if config.sp_id is None:
-            config.sp_id = util.Util.get_input("Google SP ID: ")
             logging.debug('%s: sp is: %s', __name__, config.sp_id)
 
         # There is no way (intentional) to pass in the password via the command
@@ -234,7 +232,7 @@ def process_auth(args, config):
             else:
                 config.password = util.Util.get_password("Google Password: ")
         else:
-            config.password = util.Util.get_password("Google Password: ")
+            pass
 
         # Validate Options
         config.raise_if_invalid()
@@ -271,7 +269,6 @@ def process_auth(args, config):
             config.role_arn, config.provider = util.Util.pick_a_role(roles, account=config.account)
         elif config.resolve_aliases:
             aliases = amazon_client.resolve_aws_aliases(roles)
-            config.role_arn, config.provider = util.Util.pick_a_role(roles, aliases)
         else:
             config.role_arn, config.provider = util.Util.pick_a_role(roles)
     if not config.quiet:
