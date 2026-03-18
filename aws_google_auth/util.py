@@ -91,12 +91,7 @@ class Util:
             return object
 
     @staticmethod
+    @staticmethod
     def get_password(prompt):
-        if sys.stdin.isatty():
-            password = getpass.getpass(prompt)
-        else:
-            print(prompt, end="")
-            sys.stdout.flush()
-            password = sys.stdin.readline()
-            print("")
-        return password
+        """TODO: Implement this function"""
+        return getpass.getpass(prompt)
