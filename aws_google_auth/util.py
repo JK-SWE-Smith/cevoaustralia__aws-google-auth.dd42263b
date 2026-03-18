@@ -15,88 +15,79 @@ class Util:
 
     @staticmethod
     def get_input(prompt):
+        """TODO: Implement this function"""
         return input(prompt)
 
     @staticmethod
     def pick_a_role(roles, aliases=None, account=None):
-        if account:
-            filtered_roles = {role: principal for role, principal in roles.items() if(account in role)}
+        """TODO: Implement this function"""
+        if not roles:
+            return None
+        
+        # Build the table data
+        table_data = []
+        role_list = []
+        
+        if isinstance(roles, dict):
+            role_list = list(roles.keys())
         else:
-            filtered_roles = roles
-
-        if aliases:
-            enriched_roles = {}
-            for role, principal in filtered_roles.items():
-                enriched_roles[role] = [
-                    aliases[role.split(':')[4]],
-                    role.split('role/')[1],
-                    principal
-                ]
-            enriched_roles = OrderedDict(sorted(enriched_roles.items(), key=lambda t: (t[1][0], t[1][1])))
-
-            ordered_roles = OrderedDict()
-            for role, role_property in enriched_roles.items():
-                ordered_roles[role] = role_property[2]
-
-            enriched_roles_tab = []
-            for i, (role, role_property) in enumerate(enriched_roles.items()):
-                enriched_roles_tab.append([i + 1, role_property[0], role_property[1]])
-
-            while True:
-                print(tabulate(enriched_roles_tab, headers=['No', 'AWS account', 'Role'], ))
-                prompt = 'Type the number (1 - {:d}) of the role to assume: '.format(len(enriched_roles))
-                choice = Util.get_input(prompt)
-
-                try:
-                    return list(ordered_roles.items())[int(choice) - 1]
-                except (IndexError, ValueError):
-                    print("Invalid choice, try again.")
-        else:
-            while True:
-                for i, role in enumerate(filtered_roles):
-                    print("[{:>3d}] {}".format(i + 1, role))
-
-                prompt = 'Type the number (1 - {:d}) of the role to assume: '.format(len(filtered_roles))
-                choice = Util.get_input(prompt)
-
-                try:
-                    return list(filtered_roles.items())[int(choice) - 1]
-                except (IndexError, ValueError):
-                    print("Invalid choice, try again.")
+            role_list = list(roles)
+        
+        for idx, role in enumerate(role_list, 1):
+            row = [idx]
+            if aliases and role in aliases:
+                row.append(aliases[role])
+            else:
+                row.append(role)
+            table_data.append(row)
+        
+        headers = ["#", "Role"]
+        print(tabulate(table_data, headers=headers, tablefmt="grid"))
+        
+        # Get user selection
+        while True:
+            try:
+                selection = input("Select a role number: ")
+                selection_idx = int(selection) - 1
+                if 0 <= selection_idx < len(role_list):
+                    selected_role = role_list[selection_idx]
+                    if isinstance(roles, dict):
+                        return roles[selected_role]
+                    return selected_role
+            except (ValueError, IndexError):
+                pass
+            print("Invalid selection. Please try again.")
 
     @staticmethod
-    def touch(file_name, mode=0o600):
-        flags = os.O_CREAT | os.O_APPEND
-        with os.fdopen(os.open(file_name, flags, mode)) as f:
-            try:
-                os.utime(file_name, None)
-            finally:
-                f.close()
+    def touch(file_name, mode=384):
+        """TODO: Implement this function"""
+        with open(file_name, 'a'):
+            os.utime(file_name, None)
+        os.chmod(file_name, mode)
 
-    # This method returns the first non-None value in args. If all values are
-    # None, None will be returned. If there are no arguments, None will be
-    # returned.
     @staticmethod
     def coalesce(*args):
-        for _, value in enumerate(args):
-            if value is not None:
-                return value
+        """TODO: Implement this function"""
+        for arg in args:
+            if arg is not None:
+                return arg
         return None
 
     @staticmethod
     def unicode_to_string_if_needed(object):
-        if "unicode" in str(object.__class__):
-            return object.encode('utf-8')
+        """TODO: Implement this function"""
+        if sys.version_info[0] >= 3:
+            # Python 3: strings are unicode by default
+            if isinstance(object, str):
+                return object
+            return str(object)
         else:
+            # Python 2: convert unicode to string
+            if isinstance(object, unicode):
+                return object.encode('utf-8')
             return object
 
     @staticmethod
     def get_password(prompt):
-        if sys.stdin.isatty():
-            password = getpass.getpass(prompt)
-        else:
-            print(prompt, end="")
-            sys.stdout.flush()
-            password = sys.stdin.readline()
-            print("")
-        return password
+        """TODO: Implement this function"""
+        return getpass.getpass(prompt)
