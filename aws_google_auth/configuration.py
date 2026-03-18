@@ -56,10 +56,6 @@ class Configuration(object):
         return 43200
 
     @property
-    def credentials_file(self):
-        return os.path.expanduser(self.__boto_session.get_config_variable('credentials_file'))
-
-    @property
     def config_file(self):
         return os.path.expanduser(self.__boto_session.get_config_variable('config_file'))
 
