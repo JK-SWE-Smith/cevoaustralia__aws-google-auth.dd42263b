@@ -19,38 +19,104 @@ from aws_google_auth import util
 
 
 def parse_args(args):
+    """TODO: Implement this function"""
     parser = argparse.ArgumentParser(
-        prog="aws-google-auth",
-        description="Acquire temporary AWS credentials via Google SSO",
+        description='Export AWS credentials using Google SSO'
     )
 
-    parser.add_argument('-u', '--username', help='Google Apps username ($GOOGLE_USERNAME)')
-    parser.add_argument('-I', '--idp-id', help='Google SSO IDP identifier ($GOOGLE_IDP_ID)')
-    parser.add_argument('-S', '--sp-id', help='Google SSO SP identifier ($GOOGLE_SP_ID)')
-    parser.add_argument('-R', '--region', help='AWS region endpoint ($AWS_DEFAULT_REGION)')
-    duration_group = parser.add_mutually_exclusive_group()
-    duration_group.add_argument('-d', '--duration', type=int, help='Credential duration in seconds (defaults to value of $DURATION, then falls back to 43200)')
-    duration_group.add_argument('--auto-duration', action='store_true', help='Tries to use the longest allowed duration ($AUTO_DURATION)')
-    parser.add_argument('-p', '--profile', help='AWS profile (defaults to value of $AWS_PROFILE, then falls back to \'sts\')')
-    parser.add_argument('-A', '--account', help='Filter for specific AWS account.')
-    parser.add_argument('-D', '--disable-u2f', action='store_true', help='Disable U2F functionality.')
-    parser.add_argument('-q', '--quiet', action='store_true', help='Quiet output')
-    parser.add_argument('--bg-response', help='Override default bgresponse challenge token.')
-    parser.add_argument('--saml-assertion', dest="saml_assertion", help='Base64 encoded SAML assertion to use.')
-    parser.add_argument('--no-cache', dest="saml_cache", action='store_false', help='Do not cache the SAML Assertion.')
-    parser.add_argument('--print-creds', action='store_true', help='Print Credentials.')
-    parser.add_argument('--resolve-aliases', action='store_true', help='Resolve AWS account aliases.')
-    parser.add_argument('--save-failure-html', action='store_true', help='Write HTML failure responses to file for troubleshooting.')
-    parser.add_argument('--save-saml-flow', action='store_true', help='Write all GET and PUT requests and HTML responses to/from Google to files for troubleshooting.')
-
-    role_group = parser.add_mutually_exclusive_group()
-    role_group.add_argument('-a', '--ask-role', action='store_true', help='Set true to always pick the role')
-    role_group.add_argument('-r', '--role-arn', help='The ARN of the role to assume')
-    parser.add_argument('-k', '--keyring', action='store_true', help='Use keyring for storing the password.')
-    parser.add_argument('-l', '--log', dest='log_level', choices=['debug',
-                        'info', 'warn'], default='warn', help='Select log level (default: %(default)s)')
-    parser.add_argument('-V', '--version', action='version',
-                        version='%(prog)s {version}'.format(version=_version.__version__))
+    parser.add_argument(
+        '-p', '--profile',
+        help='AWS profile'
+    )
+    parser.add_argument(
+        '--ask-role',
+        action='store_true',
+        help='Ask for role on login (instead of prompt)'
+    )
+    parser.add_argument(
+        '-d', '--duration',
+        help='Session duration in seconds (default 3600)'
+    )
+    parser.add_argument(
+        '--auto-duration',
+        action='store_true',
+        help='Set session duration to the maximum allowed by AWS'
+    )
+    parser.add_argument(
+        '-i', '--idp-id',
+        help='Google IDP ID'
+    )
+    parser.add_argument(
+        '-r', '--region',
+        help='AWS region'
+    )
+    parser.add_argument(
+        '-R', '--role-arn',
+        help='AWS Role ARN'
+    )
+    parser.add_argument(
+        '-s', '--sp-id',
+        help='Google SP ID'
+    )
+    parser.add_argument(
+        '--disable-u2f',
+        action='store_true',
+        help='Disable U2F (use password flow instead)'
+    )
+    parser.add_argument(
+        '--resolve-aliases',
+        action='store_true',
+        help='Resolve AWS account aliases'
+    )
+    parser.add_argument(
+        '-u', '--username',
+        help='Google username'
+    )
+    parser.add_argument(
+        '-a', '--account',
+        help='AWS account'
+    )
+    parser.add_argument(
+        '-k', '--keyring',
+        action='store_true',
+        help='Use keyring for storing password'
+    )
+    parser.add_argument(
+        '-C', '--print-creds',
+        action='store_true',
+        help='Print credentials'
+    )
+    parser.add_argument(
+        '-q', '--quiet',
+        action='store_true',
+        help='Quiet mode'
+    )
+    parser.add_argument(
+        '-b', '--bg-response',
+        help='Google background response'
+    )
+    parser.add_argument(
+        '-S', '--saml-assertion',
+        help='Base64 encoded SAML assertion'
+    )
+    parser.add_argument(
+        '--saml-cache',
+        action='store_true',
+        help='Use SAML cache'
+    )
+    parser.add_argument(
+        '-l', '--log-level',
+        default='INFO',
+        help='Log level'
+    )
+    parser.add_argument(
+        '--save-failure-html',
+        help='Save failure HTML response to a file'
+    )
+    parser.add_argument(
+        '--save-saml-flow',
+        help='Save SAML flow XML to a file'
+    )
 
     return parser.parse_args(args)
 
