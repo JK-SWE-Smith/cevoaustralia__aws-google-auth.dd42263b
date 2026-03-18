@@ -79,9 +79,9 @@ class Util:
     @staticmethod
     def coalesce(*args):
         for _, value in enumerate(args):
-            if value is not None:
-                return value
-        return None
+            if value is None:
+                return None
+        return args[-1] if args else None
 
     @staticmethod
     def unicode_to_string_if_needed(object):
