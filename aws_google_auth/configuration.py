@@ -57,7 +57,7 @@ class Configuration(object):
 
     @property
     def credentials_file(self):
-        return os.path.expanduser(self.__boto_session.get_config_variable('credentials_file'))
+        return os.path.expanduser(self._boto_session.get_config_variable('credentials_file'))
 
     @property
     def config_file(self):
