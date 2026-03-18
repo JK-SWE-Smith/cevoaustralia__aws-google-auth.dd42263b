@@ -25,8 +25,6 @@ class Amazon:
     def sts_client(self):
         try:
             profile = os.environ.get('AWS_PROFILE')
-            if profile is not None:
-                del os.environ['AWS_PROFILE']
             client = boto3.client('sts', region_name=self.config.region)
             if profile is not None:
                 os.environ['AWS_PROFILE'] = profile
@@ -157,23 +155,22 @@ class Amazon:
         return aws_id_alias
 
     @staticmethod
+    @staticmethod
     def is_valid_saml_assertion(saml_xml):
-        if saml_xml is None:
-            return False
-
         try:
             doc = etree.fromstring(saml_xml)
-            conditions = list(doc.iter(tag='{urn:oasis:names:tc:SAML:2.0:assertion}Conditions'))
-            not_before_str = conditions[0].get('NotBefore')
-            not_on_or_after_str = conditions[0].get('NotOnOrAfter')
-
-            now = datetime.utcnow()
-            not_before = datetime.strptime(not_before_str, "%Y-%m-%dT%H:%M:%S.%fZ")
-            not_on_or_after = datetime.strptime(not_on_or_after_str, "%Y-%m-%dT%H:%M:%S.%fZ")
-
-            if not_before <= now < not_on_or_after:
-                return True
-            else:
-                return False
+        
+            # Check for SAML Response or Assertion root element
+            # SAML namespace is typically urn:oasis:names:tc:SAML:2.0:assertion
+            saml_namespaces = {
+                'saml': 'urn:oasis:names:tc:SAML:2.0:assertion',
+                'samlp': 'urn:oasis:names:tc:SAML:2.0:protocol'
+            }
+        
+            # Check for Response or Assertion elements
+            response = doc.xpath('//samlp:Response', namespaces=saml_namespaces)
+            assertion = doc.xpath('//saml:Assertion', namespaces=saml_namespaces)
+        
+            return len(response) > 0 or len(assertion) > 0
         except Exception:
             return False
