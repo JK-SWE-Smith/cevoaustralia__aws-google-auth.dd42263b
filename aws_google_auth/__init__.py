@@ -197,10 +197,6 @@ def process_auth(args, config):
     # Set up logging
     logging.getLogger().setLevel(getattr(logging, args.log_level.upper(), None))
 
-    if config.region is None:
-        config.region = util.Util.get_input("AWS Region: ")
-        logging.debug('%s: region is: %s', __name__, config.region)
-
     # If there is a valid cache and the user opted to use it, use that instead
     # of prompting the user for input (it will also ignroe any set variables
     # such as username or sp_id and idp_id, as those are built into the SAML
@@ -220,9 +216,6 @@ def process_auth(args, config):
         if config.idp_id is None:
             config.idp_id = util.Util.get_input("Google IDP ID: ")
             logging.debug('%s: idp is: %s', __name__, config.idp_id)
-        if config.sp_id is None:
-            config.sp_id = util.Util.get_input("Google SP ID: ")
-            logging.debug('%s: sp is: %s', __name__, config.sp_id)
 
         # There is no way (intentional) to pass in the password via the command
         # line nor environment variables. This prevents password leakage.
@@ -259,21 +252,6 @@ def process_auth(args, config):
     # the rest of the workflow regardless of cache.
     amazon_client = amazon.Amazon(config, saml_xml)
     roles = amazon_client.roles
-
-    # Determine the provider and the role arn (if the the user provided isn't an option)
-    if config.role_arn in roles and not config.ask_role:
-        config.provider = roles[config.role_arn]
-    else:
-        if config.account and config.resolve_aliases:
-            aliases = amazon_client.resolve_aws_aliases(roles)
-            config.role_arn, config.provider = util.Util.pick_a_role(roles, aliases, config.account)
-        elif config.account:
-            config.role_arn, config.provider = util.Util.pick_a_role(roles, account=config.account)
-        elif config.resolve_aliases:
-            aliases = amazon_client.resolve_aws_aliases(roles)
-            config.role_arn, config.provider = util.Util.pick_a_role(roles, aliases)
-        else:
-            config.role_arn, config.provider = util.Util.pick_a_role(roles)
     if not config.quiet:
         print("Assuming " + config.role_arn)
         print("Credentials Expiration: " + format(amazon_client.expiration.astimezone(get_localzone())))
