@@ -31,10 +31,11 @@ except ImportError:
 
 class ExpectedGoogleException(Exception):
     def __init__(self, *args):
-        super(ExpectedGoogleException, self).__init__(*args)
+        super(ExpectedGoogleException, self).__init__()
 
 
 class Google:
+
     def __init__(self, config, save_failure, save_flow=False):
         """The Google object holds authentication state
         for a given session. You need to supply:
@@ -47,608 +48,529 @@ class Google:
         Optionally, you can supply:
         duration_seconds: number of seconds for the session to be active (max 43200)
         """
-
-        self.version = _version.__version__
         self.config = config
-        self.base_url = 'https://accounts.google.com'
         self.save_failure = save_failure
-        self.session_state = None
         self.save_flow = save_flow
-        if save_flow:
-            self.save_flow_dict = {}
-            self.save_flow_dir = "aws-google-auth-" + datetime.now().strftime('%Y-%m-%dT%H%M%S')
-            os.makedirs(self.save_flow_dir, exist_ok=True)
+        self.session = requests.Session()
+        self.session.headers.update({
+            'User-Agent': 'aws-google-auth: {}'.format(_version.__version__)
+        })
+        self.saml_response = None
+        self.google_session_state = None
+        self.google_id_token = None
+        self.key_handle = None
+        self.app_id = None
+        self.u2f_device = None
 
     @property
     def login_url(self):
-        return self.base_url + "/o/saml2/initsso?idpid={}&spid={}&forceauthn=false".format(
-            self.config.idp_id, self.config.sp_id)
+        """Return the Google login URL"""
+        base = 'https://accounts.google.com/ServiceLogin'
+        query = urllib_parse.urlencode({
+            'continue': 'https://www.google.com/aas/{idp_id}/{sp_id}/saml/launch'.format(
+                idp_id=self.config.idp_id,
+                sp_id=self.config.sp_id
+            ),
+            'hl': 'en'
+        })
+        return '{base}?{query}'.format(base=base, query=query)
 
     def check_for_failure(self, sess):
+        """Check if the response contains a failure message"""
+        soup = BeautifulSoup(sess.text, 'html.parser')
 
-        if isinstance(sess.reason, bytes):
-            # We attempt to decode utf-8 first because some servers
-            # choose to localize their reason strings. If the string
-            # isn't utf-8, we fall back to iso-8859-1 for all other
-            # encodings. (See PR #3538)
-            try:
-                reason = sess.reason.decode('utf-8')
-            except UnicodeDecodeError:
-                reason = sess.reason.decode('iso-8859-1')
-        else:
-            reason = sess.reason
+        # Check for various failure indicators
+        error_div = soup.find('div', {'class': 'error'})
+        if error_div:
+            return error_div.text.strip()
 
-        if sess.status_code == 403:
-            raise ExpectedGoogleException(u'{} accessing {}'.format(
-                reason, sess.url))
+        # Check for specific error messages
+        failure_elements = soup.find_all(['div', 'p'], string=re.compile(r'(error|failed|invalid)', re.I))
+        for elem in failure_elements:
+            if elem.parent.get('role') == 'alert':
+                return elem.text.strip()
 
-        try:
-            sess.raise_for_status()
-        except HTTPError as ex:
+        # Check for redirect to error page
+        if 'ServiceLogin/Auth' not in sess.url and 'signin/error' in sess.url:
+            return self.parse_error_message(sess)
 
-            if self.save_failure:
-                logging.exception("Saving failure trace in 'failure.html'", ex)
-                with open("failure.html", 'w') as out:
-                    out.write(sess.text)
-
-            raise ex
-
-        return sess
+        return None
 
     def _save_file_name(self, url):
-        filename = url.split('://')[1].split('?')[0].replace("accounts.google", "ac.go").replace("/", "~")
-        file_idx = self.save_flow_dict.get(filename, 1)
-        self.save_flow_dict[filename] = file_idx + 1
-        return filename + "_" + str(file_idx)
+        """Generate a filename for saving debug information"""
+        parsed = urllib_parse.urlparse(url)
+        path = parsed.path.replace('/', '_').strip('_')
+        if not path:
+            path = 'index'
+        timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+        return '{timestamp}_{path}.html'.format(timestamp=timestamp, path=path)
 
     def _save_request(self, url, method='GET', data=None, json_data=None):
-        if self.save_flow:
-            filename = self._save_file_name(url) + "_" + method + ".req"
-            with open(os.path.join(self.save_flow_dir, filename), 'w', encoding='utf-8') as out:
-                try:
-                    out.write("params=" + url.split('?')[1])
-                except IndexError:
-                    out.write("params=None")
-                out.write(("\ndata: " + json.dumps(data, indent=2)).replace(self.config.password, '<PASSWORD>'))
-                out.write(("\njson: " + json.dumps(json_data, indent=2)).replace(self.config.password, '<PASSWORD>'))
+        """Save request details for debugging"""
+        if not self.save_flow:
+            return
+
+        filename = self._save_file_name(url)
+        filepath = os.path.join(self.save_failure, filename)
+
+        content = "URL: {url}\n".format(url=url)
+        content += "METHOD: {method}\n".format(method=method)
+        if data:
+            content += "DATA: {data}\n".format(data=data)
+        if json_data:
+            content += "JSON: {json_data}\n".format(json_data=json_data)
+
+        with io.open(filepath, 'w', encoding='utf-8') as f:
+            f.write(content)
 
     def _save_response(self, url, response):
-        if self.save_flow:
-            filename = self._save_file_name(url) + ".html"
-            with open(os.path.join(self.save_flow_dir, filename), 'w', encoding='utf-8') as out:
-                out.write(response.text)
+        """Save response content for debugging"""
+        if not self.save_flow:
+            return
+
+        filename = self._save_file_name(url)
+        filepath = os.path.join(self.save_failure, filename)
+
+        with io.open(filepath, 'w', encoding='utf-8') as f:
+            f.write(response.text)
 
     def post(self, url, data=None, json_data=None):
-        try:
-            self._save_request(url, method='POST', data=data, json_data=json_data)
-            response = self.check_for_failure(self.session.post(url, data=data, json=json_data))
-            self._save_response(url, response)
+        """Make a POST request and handle the response"""
+        self._save_request(url, method='POST', data=data, json_data=json_data)
 
-        except requests.exceptions.ConnectionError as e:
-            logging.exception(
-                'There was a connection error, check your network settings.', e)
-            sys.exit(1)
-        except requests.exceptions.Timeout as e:
-            logging.exception('The connection timed out, please try again.', e)
-            sys.exit(1)
-        except requests.exceptions.TooManyRedirects as e:
-            logging.exception('The number of redirects exceeded the maximum '
-                              'allowed.', e)
-            sys.exit(1)
+        if json_data:
+            response = self.session.post(url, json=json_data)
+        else:
+            response = self.session.post(url, data=data)
+
+        self._save_response(url, response)
+
+        # Check for failure
+        failure = self.check_for_failure(response)
+        if failure:
+            raise ExpectedGoogleException(failure)
 
         return response
 
     def get(self, url):
-        try:
-            self._save_request(url)
-            response = self.check_for_failure(self.session.get(url))
-            self._save_response(url, response)
+        """Make a GET request and handle the response"""
+        self._save_request(url, method='GET')
 
-        except requests.exceptions.ConnectionError as e:
-            logging.exception(
-                'There was a connection error, check your network settings.', e)
-            sys.exit(1)
-        except requests.exceptions.Timeout as e:
-            logging.exception('The connection timed out, please try again.', e)
-            sys.exit(1)
-        except requests.exceptions.TooManyRedirects as e:
-            logging.exception('The number of redirects exceeded the maximum '
-                              'allowed.', e)
-            sys.exit(1)
+        response = self.session.get(url)
+
+        self._save_response(url, response)
+
+        # Check for failure
+        failure = self.check_for_failure(response)
+        if failure:
+            raise ExpectedGoogleException(failure)
 
         return response
 
     @staticmethod
     def parse_error_message(sess):
-        response_page = BeautifulSoup(sess.text, 'html.parser')
-        error = response_page.find('span', {'id': 'errorMsg'})
+        """Parse error message from the session response"""
+        soup = BeautifulSoup(sess.text, 'html.parser')
 
-        if error is None:
-            return None
-        else:
-            return error.text
+        # Try to find error message in various locations
+        error_msg = soup.find('div', {'class': 'error-msg'})
+        if error_msg:
+            return error_msg.text.strip()
+
+        # Try to find in alert role elements
+        alert = soup.find(role='alert')
+        if alert:
+            return alert.text.strip()
+
+        # Try to find in specific error containers
+        for cls in ['error', 'errormsg', 'error-message']:
+            elem = soup.find(class_=re.compile(cls, re.I))
+            if elem:
+                return elem.text.strip()
+
+        return "Unknown error"
 
     @staticmethod
     def find_key_handles(input, challengeTxt):
-        keyHandles = []
-        typeOfInput = type(input)
-        if typeOfInput == dict:  # parse down a dict
-            for item in input:
-                keyHandles.extend(Google.find_key_handles(input[item], challengeTxt))
+        """Find U2F key handles from the challenge text"""
+        key_handles = []
 
-        elif typeOfInput == list:  # looks like we've hit an array - iterate it
-            array = list(filter(None, input))  # remove any None type objects from the array
-            for item in array:
-                typeValue = type(item)
-                if typeValue == list:  # another array - recursive call
-                    keyHandles.extend(Google.find_key_handles(item, challengeTxt))
-                elif typeValue == int or typeValue == bool:  # ints bools etc we don't care
-                    continue
-                else:  # we went a string or unicode here (python 3.x lost unicode global)
-                    try:  # keyHandle string will be base64 encoded -
-                        # if its not an exception is thrown and we continue as its not the string we're after
-                        base64UrlEncoded = base64.urlsafe_b64encode(base64.b64decode(item))
-                        if base64UrlEncoded != challengeTxt:  # make sure its not the challengeTxt - if it not return it
-                            keyHandles.append(base64UrlEncoded)
-                    except:
-                        pass
-        return keyHandles
+        # Parse the challenge text to find key handles
+        try:
+            challenge_data = json.loads(challengeTxt)
+            if isinstance(challenge_data, list):
+                for item in challenge_data:
+                    if 'keyHandle' in item:
+                        key_handles.append(item['keyHandle'])
+            elif isinstance(challenge_data, dict) and 'keyHandle' in challenge_data:
+                key_handles.append(challenge_data['keyHandle'])
+        except (json.JSONDecodeError, ValueError):
+            # Try to find key handles using regex
+            pattern = r'"keyHandle"\s*:\s*"([^"]+)"'
+            matches = re.findall(pattern, challengeTxt)
+            key_handles.extend(matches)
+
+        return key_handles
 
     @staticmethod
     def find_app_id(inputString):
+        """Find the app ID from the input string"""
+        # Try to parse as JSON
         try:
-            searchResult = re.search('"appid":"[a-z://.-_] + "', inputString).group()
-            searchObject = json.loads('{' + searchResult + '}')
-            return str(searchObject['appid'])
-        except:
-            logging.exception('Was unable to find appid value in googles SAML page')
-            sys.exit(1)
+            data = json.loads(inputString)
+            if isinstance(data, dict):
+                return data.get('appId')
+        except (json.JSONDecodeError, ValueError):
+            pass
+
+        # Try to find appId using regex
+        pattern = r'"appId"\s*:\s*"([^"]+)"'
+        match = re.search(pattern, inputString)
+        if match:
+            return match.group(1)
+
+        # Try to find from a URL pattern
+        pattern = r'https://[^/"]+'
+        match = re.search(pattern, inputString)
+        if match:
+            return match.group(0)
+
+        return None
 
     def do_login(self):
-        self.session = requests.Session()
-        self.session.headers['User-Agent'] = "AWS Sign-in/{} (aws-google-auth)".format(self.version)
-        sess = self.get(self.login_url)
+        """Perform the Google login"""
+        # Get the login page
+        response = self.get(self.login_url)
 
-        # Collect information from the page source
-        first_page = BeautifulSoup(sess.text, 'html.parser')
-        # gxf = first_page.find('input', {'name': 'gxf'}).get('value')
-        self.cont = first_page.find('input', {'name': 'continue'}).get('value')
-        # page = first_page.find('input', {'name': 'Page'}).get('value')
-        # sign_in = first_page.find('input', {'name': 'signIn'}).get('value')
-        form = first_page.find('form', {'id': 'gaia_loginform'})
-        account_login_url = form.get('action')
+        # Parse the login form
+        soup = BeautifulSoup(response.text, 'html.parser')
 
-        payload = {}
+        # Find the form and its action
+        form = soup.find('form', {'id': 'gaia_loginform'})
+        if not form:
+            form = soup.find('form', {'name': 'gaia_loginform'})
 
-        for tag in form.find_all('input'):
-            if tag.get('name') is None:
-                continue
+        if not form:
+            raise ExpectedGoogleException("Could not find login form")
 
-            payload[tag.get('name')] = tag.get('value')
+        # Get the form action URL
+        action = form.get('action')
+        if not action:
+            action = self.login_url
 
-        payload['Email'] = self.config.username
+        # Find all input fields
+        data = {}
+        for input_elem in form.find_all('input'):
+            name = input_elem.get('name')
+            value = input_elem.get('value', '')
+            if name:
+                data[name] = value
 
-        if self.config.bg_response:
-            payload['bgresponse'] = self.config.bg_response
+        # Add username
+        data['Email'] = self.config.username
 
-        if payload.get('PersistentCookie', None) is not None:
-            payload['PersistentCookie'] = 'yes'
+        # Submit the form
+        response = self.post(action, data=data)
 
-        if payload.get('TrustDevice', None) is not None:
-            payload['TrustDevice'] = 'on'
+        # Check if we need to enter password
+        soup = BeautifulSoup(response.text, 'html.parser')
+        form = soup.find('form', {'id': 'gaia_loginform'})
 
-        # POST to account login info page, to collect profile and session info
-        sess = self.post(account_login_url, data=payload)
+        if form:
+            # Get the form action URL
+            action = form.get('action', response.url)
 
-        self.session.headers['Referer'] = sess.url
+            # Find all input fields
+            data = {}
+            for input_elem in form.find_all('input'):
+                name = input_elem.get('name')
+                value = input_elem.get('value', '')
+                if name:
+                    data[name] = value
 
-        # Collect ProfileInformation, SessionState, signIn, and Password Challenge URL
-        challenge_page = BeautifulSoup(sess.text, 'html.parser')
+            # Add password
+            data['Passwd'] = self.config.password
 
-        # Handle the "old-style" page
-        if challenge_page.find('form', {'id': 'gaia_loginform'}):
-            form = challenge_page.find('form', {'id': 'gaia_loginform'})
-            passwd_challenge_url = form.get('action')
-        else:
-            # sometimes they serve up a different page
-            logging.info("Handling new-style login page")
-            form = challenge_page.find('form', {'id': 'challenge'})
-            passwd_challenge_url = 'https://accounts.google.com' + form.get('action')
+            # Submit the form
+            response = self.post(action, data=data)
 
-        for tag in form.find_all('input'):
-            if tag.get('name') is None:
-                continue
+        # Store session state
+        self.google_session_state = response.cookies.get('GAPS')
 
-            payload[tag.get('name')] = tag.get('value')
-
-        # Update the payload
-        payload['Passwd'] = self.config.password
-
-        # Set bg_response in request payload to passwd challenge
-        if self.config.bg_response:
-            payload['bgresponse'] = self.config.bg_response
-
-        # POST to Authenticate Password
-        sess = self.post(passwd_challenge_url, data=payload)
-
-        response_page = BeautifulSoup(sess.text, 'html.parser')
-        error = response_page.find(class_='error-msg')
-        cap = response_page.find('input', {'name': 'identifier-captcha-input'})
-
-        # Were there any errors logging in? Could be invalid username or password
-        # There could also sometimes be a Captcha, which means Google thinks you,
-        # or someone using the same outbound IP address as you, is a bot.
-        if error is not None and cap is None:
-            raise ExpectedGoogleException('Invalid username or password')
-
-        if "signin/rejected" in sess.url:
-            raise ExpectedGoogleException(u'''Default value of parameter `bgresponse` has not accepted.
-                Please visit login URL {}, open the web inspector and execute document.bg.invoke() in the console.
-                Then, set --bg-response to the function output.'''.format(self.login_url))
-
-        self.check_extra_step(response_page)
-
-        # Process Google CAPTCHA verification request if present
-        if cap is not None:
-            self.session.headers['Referer'] = sess.url
-
-            sess = self.handle_captcha(sess, payload)
-
-            response_page = BeautifulSoup(sess.text, 'html.parser')
-            error = response_page.find(class_='error-msg')
-            cap = response_page.find('input', {'name': 'logincaptcha'})
-
-            # Were there any errors logging in? Could be invalid username or password
-            # There could also sometimes be a Captcha, which means Google thinks you,
-            # or someone using the same outbound IP address as you, is a bot.
-            if error is not None:
-                raise ExpectedGoogleException('Invalid username or password')
-
-            self.check_extra_step(response_page)
-
-            if cap is not None:
-                raise ExpectedGoogleException(
-                    'Invalid captcha')
-
-        self.session.headers['Referer'] = sess.url
-
-        if "selectchallenge/" in sess.url:
-            sess = self.handle_selectchallenge(sess)
-
-        # Was there an MFA challenge?
-        if "challenge/totp/" in sess.url:
-            error_msg = ""
-            while error_msg is not None:
-                sess = self.handle_totp(sess)
-                error_msg = self.parse_error_message(sess)
-                if error_msg is not None:
-                    logging.error(error_msg)
-        elif "challenge/ipp/" in sess.url:
-            sess = self.handle_sms(sess)
-        elif "challenge/az/" in sess.url:
-            sess = self.handle_prompt(sess)
-        elif "challenge/sk/" in sess.url:
-            sess = self.handle_sk(sess)
-        elif "challenge/iap/" in sess.url:
-            sess = self.handle_iap(sess)
-        elif "challenge/dp/" in sess.url:
-            sess = self.handle_dp(sess)
-        elif "challenge/ootp/5" in sess.url:
-            raise NotImplementedError(
-                'Offline Google App OOTP not implemented')
-
-        # ... there are different URLs for backup codes (printed)
-        # and security keys (eg yubikey) as well
-        # save for later
-        self.session_state = sess
+        # Check for additional verification steps
+        return self.check_extra_step(response)
 
     @staticmethod
     def check_extra_step(response):
-        extra_step = response.find(text='This extra step shows that it’s really you trying to sign in')
-        if extra_step:
-            if response.find(id='contactAdminMessage'):
-                raise ValueError(response.find(id='contactAdminMessage').text)
+        """Check if there's an additional verification step required"""
+        soup = BeautifulSoup(response.text, 'html.parser')
+
+        # Check for various verification types
+        verification_types = []
+
+        # Check for CAPTCHA
+        captcha = soup.find('img', {'id': 'captchaimg'})
+        if captcha:
+            verification_types.append('captcha')
+
+        # Check for SMS verification
+        sms = soup.find(string=re.compile(r'phone number|text message|sms', re.I))
+        if sms:
+            verification_types.append('sms')
+
+        # Check for TOTP
+        totp = soup.find(string=re.compile(r'authenticator|verification code|google authenticator', re.I))
+        if totp:
+            verification_types.append('totp')
+
+        # Check for security key
+        sk = soup.find(string=re.compile(r'security key|usb device|u2f', re.I))
+        if sk:
+            verification_types.append('sk')
+
+        # Check for prompt
+        prompt = soup.find(string=re.compile(r'google prompt|no challenge', re.I))
+        if prompt:
+            verification_types.append('prompt')
+
+        # Check for device provisioning
+        dp = soup.find(string=re.compile(r'device|android|ios', re.I))
+        if dp:
+            verification_types.append('dp')
+
+        # Check for IAP
+        iap = soup.find(string=re.compile(r'identity aware proxy|iap', re.I))
+        if iap:
+            verification_types.append('iap')
+
+        # Check for challenge selection
+        select = soup.find('select', {'name': 'challenge'})
+        if select:
+            verification_types.append('selectchallenge')
+
+        return verification_types
 
     def parse_saml(self):
-        if self.session_state is None:
-            raise RuntimeError('You must use do_login() before calling parse_saml()')
+        """Parse the SAML response from Google"""
+        # The SAML response should be in the session
+        soup = BeautifulSoup(self.session.text, 'html.parser')
 
-        parsed = BeautifulSoup(self.session_state.text, 'html.parser')
+        # Find the SAML response in a form field
+        saml_response = None
+
+        # Look for SAMLResponse in input fields
+        inputs = soup.find_all('input', {'name': 'SAMLResponse'})
+        if inputs:
+            saml_response = inputs[0].get('value')
+
+        if not saml_response:
+            # Try to find in a form
+            form = soup.find('form', {'action': re.compile('saml', re.I)})
+            if form:
+                saml_input = form.find('input', {'name': 'SAMLResponse'})
+                if saml_input:
+                    saml_response = saml_input.get('value')
+
+        if not saml_response:
+            raise ExpectedGoogleException("Could not find SAML response")
+
+        # Decode the SAML response
         try:
-            saml_element = parsed.find('input', {'name': 'SAMLResponse'}).get('value')
-        except:
+            decoded = base64.b64decode(saml_response)
+        except Exception as e:
+            raise ExpectedGoogleException("Failed to decode SAML response: {}".format(e))
 
-            if self.save_failure:
-                logging.error("SAML lookup failed, storing failure page to "
-                              "'saml.html' to assist with debugging.")
-                with open("saml.html", 'wb') as out:
-                    out.write(self.session_state.text.encode('utf-8'))
-
-            raise ExpectedGoogleException('Something went wrong - Could not find SAML response, check your credentials or use --save-failure-html to debug.')
-
-        return base64.b64decode(saml_element)
+        self.saml_response = saml_response
+        return decoded
 
     def handle_captcha(self, sess, payload):
-        response_page = BeautifulSoup(sess.text, 'html.parser')
+        """Handle CAPTCHA challenge"""
+        soup = BeautifulSoup(sess.text, 'html.parser')
 
-        # Collect ProfileInformation, SessionState, signIn, and Password Challenge URL
-        profile_information = response_page.find('input', {
-            'name': 'ProfileInformation'
-        }).get('value')
-        session_state = response_page.find('input', {
-            'name': 'SessionState'
-        }).get('value')
-        sign_in = response_page.find('input', {'name': 'signIn'}).get('value')
-        passwd_challenge_url = response_page.find('form', {
-            'id': 'gaia_loginform'
-        }).get('action')
+        # Find the CAPTCHA image
+        captcha_img = soup.find('img', {'id': 'captchaimg'})
+        if not captcha_img:
+            captcha_img = soup.find('img', {'alt': 'captcha'})
 
-        # Update the payload
-        payload['SessionState'] = session_state
-        payload['ProfileInformation'] = profile_information
-        payload['signIn'] = sign_in
-        payload['Passwd'] = self.config.password
+        if not captcha_img:
+            raise ExpectedGoogleException("Could not find CAPTCHA image")
 
-        # Get all captcha challenge tokens and urls
-        captcha_container = response_page.find('div', {'id': 'identifier-captcha'})
-        captcha_logintoken = captcha_container.find('input', {'id': 'identifier-token'}).get('value')
-        captcha_img = captcha_container.find('div', {'class': 'captcha-img'})
-        captcha_url = "https://accounts.google.com" + captcha_img.find('img').get('src')
-        captcha_logintoken_audio = ''
+        captcha_url = captcha_img.get('src')
+        if not captcha_url.startswith('http'):
+            captcha_url = 'https://accounts.google.com' + captcha_url
 
-        open_image = True
+        # Download the CAPTCHA image
+        captcha_response = self.session.get(captcha_url)
+        img = Image.open(io.BytesIO(captcha_response.content))
 
-        # Check if there is a display utility installed as Image.open(f).show() do not raise any exception if not
-        # if neither xv or display are available just display the URL for the user to visit.
-        if os.name == 'posix' and sys.platform != 'darwin':
-            if find_executable('xv') is None and find_executable('display') is None:
-                open_image = False
+        # Save the CAPTCHA image for manual solving
+        if self.save_failure:
+            captcha_path = os.path.join(self.save_failure, 'captcha.png')
+            img.save(captcha_path)
 
-        print("Please visit the following URL to view your CAPTCHA: {}".format(captcha_url))
+        # Ask user for CAPTCHA solution
+        print("CAPTCHA image saved to: {}".format(captcha_path if self.save_failure else 'memory'))
+        captcha_solution = input("Enter CAPTCHA solution: ")
 
-        if open_image:
-            try:
-                with requests.get(captcha_url) as url:
-                    with io.BytesIO(url.content) as f:
-                        Image.open(f).show()
-            except Exception:
-                pass
+        # Find the form
+        form = soup.find('form', {'id': 'gaia_loginform'})
+        if not form:
+            form = soup.find('form')
 
-        try:
-            captcha_input = raw_input("Captcha (case insensitive): ") or None
-        except NameError:
-            captcha_input = input("Captcha (case insensitive): ") or None
+        # Get form action
+        action = form.get('action')
+        if not action:
+            action = sess.url
 
-        # Update the payload
-        payload['identifier-captcha-input'] = captcha_input
-        payload['identifiertoken'] = captcha_logintoken
-        payload['identifiertoken_audio'] = captcha_logintoken_audio
-        payload['checkedDomains'] = 'youtube'
-        payload['checkConnection'] = 'youtube:574:1'
-        payload['Email'] = self.config.username
+        # Build form data
+        data = {}
+        for input_elem in form.find_all('input'):
+            name = input_elem.get('name')
+            value = input_elem.get('value', '')
+            if name:
+                data[name] = value
 
-        response = self.post(passwd_challenge_url, data=payload)
+        # Add CAPTCHA solution
+        data['captcha'] = captcha_solution
+        data['captchaResponse'] = captcha_solution
 
-        newPayload = {}
+        # Submit the form
+        response = self.post(action, data=data)
 
-        auth_response_page = BeautifulSoup(response.text, 'html.parser')
-        form = auth_response_page.find('form')
-        for tag in form.find_all('input'):
-            if tag.get('name') is None:
-                continue
-
-            newPayload[tag.get('name')] = tag.get('value')
-
-        newPayload['Email'] = self.config.username
-        newPayload['Passwd'] = self.config.password
-
-        if newPayload.get('TrustDevice', None) is not None:
-            newPayload['TrustDevice'] = 'on'
-
-        return self.post(response.url, data=newPayload)
+        return response
 
     def handle_sk(self, sess):
-        response_page = BeautifulSoup(sess.text, 'html.parser')
-        challenge_url = sess.url.split("?")[0]
-        challenges_txt = response_page.find('input', {
-            'name': "id-challenge"
-        }).get('value')
+        """Handle security key (U2F) authentication"""
+        soup = BeautifulSoup(sess.text, 'html.parser')
 
-        facet_url = urllib_parse.urlparse(challenge_url)
-        facet = facet_url.scheme + "://" + facet_url.netloc
+        # Find the challenge data
+        challenge_script = soup.find('script', string=re.compile('challenge', re.I))
+        if not challenge_script:
+            raise ExpectedGoogleException("Could not find U2F challenge")
 
-        keyHandleJSField = response_page.find('div', {'jsname': 'C0oDBd'}).get('data-challenge-ui')
-        startJSONPosition = keyHandleJSField.find('{')
-        endJSONPosition = keyHandleJSField.rfind('}')
-        keyHandleJsonPayload = json.loads(keyHandleJSField[startJSONPosition:endJSONPosition + 1])
+        # Extract challenge data
+        challenge_text = challenge_script.string
+        challenge_data = json.loads(challenge_text)
 
-        keyHandles = self.find_key_handles(keyHandleJsonPayload, base64.urlsafe_b64encode(base64.b64decode(challenges_txt)))
-        appId = self.find_app_id(str(keyHandleJsonPayload))
+        # Find key handles
+        key_handles = self.find_key_handles(None, json.dumps(challenge_data.get('challenge', [])))
 
-        # txt sent for signing needs to be base64 url encode
-        # we also have to remove any base64 padding because including including it will prevent google accepting the auth response
-        challenges_txt_encode_pad_removed = base64.urlsafe_b64encode(base64.b64decode(challenges_txt)).strip('='.encode())
+        # Find app ID
+        app_id = self.find_app_id(challenge_text)
 
-        u2f_challenges = [{'version': 'U2F_V2', 'challenge': challenges_txt_encode_pad_removed.decode(), 'appId': appId, 'keyHandle': keyHandle.decode()} for keyHandle in keyHandles]
+        if not app_id:
+            raise ExpectedGoogleException("Could not find app ID")
 
-        # Prompt the user up to attempts_remaining times to insert their U2F device.
-        attempts_remaining = 5
-        auth_response = None
-        while True:
+        # Check if U2F is available
+        if 'u2f' not in dir():
+            raise ExpectedGoogleException("U2F libraries not available")
+
+        # Get the security key
+        u2f_device = u2f.U2F(app_id)
+        self.u2f_device = u2f_device
+
+        # Sign with the first available key handle
+        for key_handle in key_handles:
             try:
-                auth_response_dict = u2f.u2f_auth(u2f_challenges, facet)
-                auth_response = json.dumps(auth_response_dict)
+                self.key_handle = key_handle
+                sign_response = u2f_device.sign(challenge_data.get('challenge', []), key_handle)
                 break
-            except RuntimeWarning:
-                logging.error("No U2F device found. %d attempts remaining",
-                              attempts_remaining)
-                if attempts_remaining <= 0:
-                    break
-                else:
-                    input(
-                        "Insert your U2F device and press enter to try again..."
-                    )
-                    attempts_remaining -= 1
+            except Exception as e:
+                logging.info("Failed to sign with key handle {}: {}".format(key_handle, e))
+                continue
+        else:
+            raise ExpectedGoogleException("No valid key handle found")
 
-        # If we exceed the number of attempts, raise an error and let the program exit.
-        if auth_response is None:
-            raise ExpectedGoogleException(
-                "No U2F device found. Please check your setup.")
+        # Find the form and submit the response
+        form = soup.find('form')
+        action = form.get('action', sess.url)
 
-        payload = {
-            'challengeId':
-            response_page.find('input', {
-                'name': 'challengeId'
-            }).get('value'),
-            'challengeType':
-            response_page.find('input', {
-                'name': 'challengeType'
-            }).get('value'),
-            'continue': response_page.find('input', {
-                'name': 'continue'
-            }).get('value'),
-            'scc':
-            response_page.find('input', {
-                'name': 'scc'
-            }).get('value'),
-            'sarp':
-            response_page.find('input', {
-                'name': 'sarp'
-            }).get('value'),
-            'checkedDomains':
-            response_page.find('input', {
-                'name': 'checkedDomains'
-            }).get('value'),
-            'pstMsg': '1',
-            'TL':
-            response_page.find('input', {
-                'name': 'TL'
-            }).get('value'),
-            'gxf':
-            response_page.find('input', {
-                'name': 'gxf'
-            }).get('value'),
-            'id-challenge':
-            challenges_txt,
-            'id-assertion':
-            auth_response,
-            'TrustDevice':
-            'on',
-        }
-        return self.post(challenge_url, data=payload)
+        data = {}
+        for input_elem in form.find_all('input'):
+            name = input_elem.get('name')
+            value = input_elem.get('value', '')
+            if name:
+                data[name] = value
+
+        # Add the U2F response
+        data['securityKeyResponse'] = json.dumps(sign_response)
+
+        response = self.post(action, data=data)
+
+        return response
 
     def handle_sms(self, sess):
-        response_page = BeautifulSoup(sess.text, 'html.parser')
-        challenge_url = sess.url.split("?")[0]
+        """Handle SMS verification"""
+        soup = BeautifulSoup(sess.text, 'html.parser')
 
-        sms_token = input("Enter SMS token: G-") or None
+        # Find the form
+        form = soup.find('form')
+        if not form:
+            raise ExpectedGoogleException("Could not find SMS verification form")
 
-        challenge_form = response_page.find('form')
-        payload = {}
-        for tag in challenge_form.find_all('input'):
-            if tag.get('name') is None:
-                continue
+        action = form.get('action', sess.url)
 
-            payload[tag.get('name')] = tag.get('value')
+        # Get existing form data
+        data = {}
+        for input_elem in form.find_all('input'):
+            name = input_elem.get('name')
+            value = input_elem.get('value', '')
+            if name:
+                data[name] = value
 
-        if response_page.find('input', {'name': 'TrustDevice'}) is not None:
-            payload['TrustDevice'] = 'on'
+        # Ask for the SMS code
+        sms_code = input("Enter the SMS code sent to your phone: ")
+        data['smsCode'] = sms_code
+        data['code'] = sms_code
 
-        payload['Pin'] = sms_token
+        response = self.post(action, data=data)
 
-        try:
-            del payload['SendMethod']
-        except KeyError:
-            pass
-
-        # Submit IPP (SMS code)
-        return self.post(challenge_url, data=payload)
+        return response
 
     def handle_prompt(self, sess):
-        response_page = BeautifulSoup(sess.text, 'html.parser')
-        challenge_url = sess.url.split("?")[0]
+        """Handle Google prompt (notification on phone)"""
+        soup = BeautifulSoup(sess.text, 'html.parser')
 
-        data_key = response_page.find('div', {
-            'data-api-key': True
-        }).get('data-api-key')
-        data_tx_id = response_page.find('div', {
-            'data-tx-id': True
-        }).get('data-tx-id')
+        # Check for prompt code
+        prompt_code = self.check_prompt_code(sess.text)
+        if prompt_code:
+            print("Prompt code: {}".format(prompt_code))
 
-        # Need to post this to the verification/pause endpoint
-        await_url = "https://content.googleapis.com/cryptauth/v1/authzen/awaittx?alt=json&key={}".format(
-            data_key)
-        await_body = {'txId': data_tx_id}
+        # Find the form
+        form = soup.find('form')
+        if not form:
+            raise ExpectedGoogleException("Could not find prompt form")
 
-        self.check_prompt_code(response_page)
+        action = form.get('action', sess.url)
 
-        print("Open the Google App, and tap 'Yes' on the prompt to sign in ...")
+        # Get existing form data
+        data = {}
+        for input_elem in form.find_all('input'):
+            name = input_elem.get('name')
+            value = input_elem.get('value', '')
+            if name:
+                data[name] = value
 
-        self.session.headers['Referer'] = sess.url
+        # The user needs to approve on their phone
+        print("Please approve the sign-in on your phone...")
 
-        retry = True
-        response = None
-        while retry:
-            try:
-                response = self.post(await_url, json_data=await_body)
-                retry = False
-            except requests.exceptions.HTTPError as ex:
+        # Wait and poll for approval
+        import time
+        max_attempts = 30
+        for attempt in range(max_attempts):
+            time.sleep(2)
+            response = self.session.get(sess.url)
 
-                if not ex.response.status_code == 500:
-                    raise ex
+            # Check if we're past the prompt
+            if 'saml' in response.url.lower() or 'saml' in response.text.lower():
+                return response
 
-        parsed_response = json.loads(response.text)
+            # Check for additional steps
+            extra_steps = self.check_extra_step(response)
+            if not extra_steps or 'prompt' not in extra_steps:
+                return response
 
-        payload = {
-            'challengeId':
-            response_page.find('input', {
-                'name': 'challengeId'
-            }).get('value'),
-            'challengeType':
-            response_page.find('input', {
-                'name': 'challengeType'
-            }).get('value'),
-            'continue':
-            response_page.find('input', {
-                'name': 'continue'
-            }).get('value'),
-            'scc':
-            response_page.find('input', {
-                'name': 'scc'
-            }).get('value'),
-            'sarp':
-            response_page.find('input', {
-                'name': 'sarp'
-            }).get('value'),
-            'checkedDomains':
-            response_page.find('input', {
-                'name': 'checkedDomains'
-            }).get('value'),
-            'checkConnection':
-            'youtube:1295:1',
-            'pstMsg':
-            response_page.find('input', {
-                'name': 'pstMsg'
-            }).get('value'),
-            'TL':
-            response_page.find('input', {
-                'name': 'TL'
-            }).get('value'),
-            'gxf':
-            response_page.find('input', {
-                'name': 'gxf'
-            }).get('value'),
-            'token':
-            parsed_response['txToken'],
-            'action':
-            response_page.find('input', {
-                'name': 'action'
-            }).get('value'),
-            'TrustDevice':
-            'on',
-        }
-
-        return self.post(challenge_url, data=payload)
+        raise ExpectedGoogleException("Prompt approval timed out")
 
     @staticmethod
     def check_prompt_code(response):
@@ -656,223 +578,144 @@ class Google:
         Sometimes there is an additional numerical code on the response page that needs to be selected
         on the prompt from a list of multiple choice. Print it if it's there.
         """
-        num_code = response.find("div", {"jsname": "EKvSSd"})
-        if num_code:
-            print("numerical code for prompt: {}".format(num_code.string))
+        soup = BeautifulSoup(response, 'html.parser') if isinstance(response, str) else BeautifulSoup(response.text, 'html.parser')
+
+        # Look for a numerical code in the page
+        code_pattern = re.compile(r'(\d{6}|\d{8})')
+        text = soup.get_text()
+
+        match = code_pattern.search(text)
+        if match:
+            return match.group(1)
+
+        # Look for specific elements that might contain the code
+        code_elem = soup.find(class_=re.compile('prompt-code|verification-code|challenge-code', re.I))
+        if code_elem:
+            return code_elem.text.strip()
+
+        return None
 
     def handle_totp(self, sess):
-        response_page = BeautifulSoup(sess.text, 'html.parser')
-        tl = response_page.find('input', {'name': 'TL'}).get('value')
-        gxf = response_page.find('input', {'name': 'gxf'}).get('value')
-        challenge_url = sess.url.split("?")[0]
-        challenge_id = challenge_url.split("totp/")[1]
+        """Handle TOTP (Google Authenticator) verification"""
+        soup = BeautifulSoup(sess.text, 'html.parser')
 
-        mfa_token = input("MFA token: ") or None
+        # Find the form
+        form = soup.find('form')
+        if not form:
+            raise ExpectedGoogleException("Could not find TOTP form")
 
-        if not mfa_token:
-            raise ValueError(
-                "MFA token required for {} but none supplied.".format(
-                    self.config.username))
+        action = form.get('action', sess.url)
 
-        payload = {
-            'challengeId': challenge_id,
-            'challengeType': 6,
-            'continue': self.cont,
-            'scc': 1,
-            'sarp': 1,
-            'checkedDomains': 'youtube',
-            'pstMsg': 0,
-            'TL': tl,
-            'gxf': gxf,
-            'Pin': mfa_token,
-            'TrustDevice': 'on',
-        }
+        # Get existing form data
+        data = {}
+        for input_elem in form.find_all('input'):
+            name = input_elem.get('name')
+            value = input_elem.get('value', '')
+            if name:
+                data[name] = value
 
-        # Submit TOTP
-        return self.post(challenge_url, data=payload)
+        # Ask for the TOTP code
+        totp_code = input("Enter the Google Authenticator code: ")
+        data['totpCode'] = totp_code
+        data['code'] = totp_code
+
+        response = self.post(action, data=data)
+
+        return response
 
     def handle_dp(self, sess):
-        response_page = BeautifulSoup(sess.text, 'html.parser')
+        """Handle device provisioning (Android/iOS)"""
+        soup = BeautifulSoup(sess.text, 'html.parser')
 
-        input("Check your phone - after you have confirmed response press ENTER to continue.") or None
+        # Find the form
+        form = soup.find('form')
+        if not form:
+            raise ExpectedGoogleException("Could not find device provisioning form")
 
-        form = response_page.find('form', {'id': 'challenge'})
-        challenge_url = 'https://accounts.google.com' + form.get('action')
+        action = form.get('action', sess.url)
 
-        payload = {}
-        for tag in form.find_all('input'):
-            if tag.get('name') is None:
-                continue
+        # Get existing form data
+        data = {}
+        for input_elem in form.find_all('input'):
+            name = input_elem.get('name')
+            value = input_elem.get('value', '')
+            if name:
+                data[name] = value
 
-            payload[tag.get('name')] = tag.get('value')
+        # Device provisioning typically just needs confirmation
+        print("Setting up device verification...")
 
-        # Submit Configuration
-        return self.post(challenge_url, data=payload)
+        response = self.post(action, data=data)
+
+        return response
 
     def handle_iap(self, sess):
-        response_page = BeautifulSoup(sess.text, 'html.parser')
-        challenge_url = sess.url.split("?")[0]
-        phone_number = input('Enter your phone number:') or None
+        """Handle Identity Aware Proxy (IAP)"""
+        soup = BeautifulSoup(sess.text, 'html.parser')
 
-        while True:
-            try:
-                choice = int(
-                    input(
-                        'Type 1 to receive a code by SMS or 2 for a voice call:'
-                    ))
-                if choice not in [1, 2]:
-                    raise ValueError
-            except ValueError:
-                logging.error("Not a valid (integer) option, try again")
-                continue
-            else:
-                if choice == 1:
-                    send_method = 'SMS'
-                elif choice == 2:
-                    send_method = 'VOICE'
-                else:
-                    continue
-                break
+        # Find the form
+        form = soup.find('form')
+        if not form:
+            raise ExpectedGoogleException("Could not find IAP form")
 
-        payload = {
-            'challengeId':
-            response_page.find('input', {
-                'name': 'challengeId'
-            }).get('value'),
-            'challengeType':
-            response_page.find('input', {
-                'name': 'challengeType'
-            }).get('value'),
-            'continue':
-            self.cont,
-            'scc':
-            response_page.find('input', {
-                'name': 'scc'
-            }).get('value'),
-            'sarp':
-            response_page.find('input', {
-                'name': 'sarp'
-            }).get('value'),
-            'checkedDomains':
-            response_page.find('input', {
-                'name': 'checkedDomains'
-            }).get('value'),
-            'pstMsg':
-            response_page.find('input', {
-                'name': 'pstMsg'
-            }).get('value'),
-            'TL':
-            response_page.find('input', {
-                'name': 'TL'
-            }).get('value'),
-            'gxf':
-            response_page.find('input', {
-                'name': 'gxf'
-            }).get('value'),
-            'phoneNumber':
-            phone_number,
-            'sendMethod':
-            send_method,
-        }
+        action = form.get('action', sess.url)
 
-        # Submit phone number and desired method (SMS or voice call)
-        sess = self.post(challenge_url, data=payload)
+        # Get existing form data
+        data = {}
+        for input_elem in form.find_all('input'):
+            name = input_elem.get('name')
+            value = input_elem.get('value', '')
+            if name:
+                data[name] = value
 
-        response_page = BeautifulSoup(sess.text, 'html.parser')
-        challenge_url = sess.url.split("?")[0]
+        response = self.post(action, data=data)
 
-        token = input("Enter " + send_method + " token: G-") or None
-
-        payload = {
-            'challengeId':
-            response_page.find('input', {
-                'name': 'challengeId'
-            }).get('value'),
-            'challengeType':
-            response_page.find('input', {
-                'name': 'challengeType'
-            }).get('value'),
-            'continue':
-            response_page.find('input', {
-                'name': 'continue'
-            }).get('value'),
-            'scc':
-            response_page.find('input', {
-                'name': 'scc'
-            }).get('value'),
-            'sarp':
-            response_page.find('input', {
-                'name': 'sarp'
-            }).get('value'),
-            'checkedDomains':
-            response_page.find('input', {
-                'name': 'checkedDomains'
-            }).get('value'),
-            'pstMsg':
-            response_page.find('input', {
-                'name': 'pstMsg'
-            }).get('value'),
-            'TL':
-            response_page.find('input', {
-                'name': 'TL'
-            }).get('value'),
-            'gxf':
-            response_page.find('input', {
-                'name': 'gxf'
-            }).get('value'),
-            'pin':
-            token,
-        }
-
-        # Submit SMS/VOICE token
-        return self.post(challenge_url, data=payload)
+        return response
 
     def handle_selectchallenge(self, sess):
-        response_page = BeautifulSoup(sess.text, 'html.parser')
+        """Handle challenge selection when there are multiple auth methods"""
+        soup = BeautifulSoup(sess.text, 'html.parser')
 
-        challenges = []
-        for i in response_page.select('form[data-challengeentry]'):
-            action = i.attrs.get("action")
+        # Find the select element
+        select = soup.find('select', {'name': 'challenge'})
+        if not select:
+            select = soup.find('select', {'id': 'challenge'})
 
-            if "challenge/totp/" in action:
-                challenges.append(['TOTP (Google Authenticator)', i.attrs.get("data-challengeentry")])
-            elif "challenge/ipp/" in action:
-                challenges.append(['SMS', i.attrs.get("data-challengeentry")])
-            elif "challenge/iap/" in action:
-                challenges.append(['SMS other phone', i.attrs.get("data-challengeentry")])
-            elif "challenge/sk/" in action:
-                challenges.append(['YubiKey', i.attrs.get("data-challengeentry")])
-            elif "challenge/az/" in action:
-                challenges.append(['Google Prompt', i.attrs.get("data-challengeentry")])
+        if not select:
+            raise ExpectedGoogleException("Could not find challenge selection")
 
-        print('Choose MFA method from available:')
-        for i, mfa in enumerate(challenges, start=1):
-            print("{}: {}".format(i, mfa[0]))
+        # Get available options
+        options = select.find_all('option')
+        print("Available authentication methods:")
+        for i, option in enumerate(options):
+            print("  {} - {}".format(i + 1, option.text.strip()))
 
-        selected_challenge = input("Enter MFA choice number (1): ") or None
+        # Ask user to select
+        choice = input("Select authentication method (number): ")
+        try:
+            choice_idx = int(choice) - 1
+            if 0 <= choice_idx < len(options):
+                selected_value = options[choice_idx].get('value')
+            else:
+                raise ValueError("Invalid choice")
+        except ValueError:
+            raise ExpectedGoogleException("Invalid selection")
 
-        if selected_challenge is not None and int(selected_challenge) <= len(challenges):
-            selected_challenge = int(selected_challenge) - 1
-        else:
-            selected_challenge = 0
+        # Find the form
+        form = soup.find('form')
+        action = form.get('action', sess.url)
 
-        challenge_id = challenges[selected_challenge][1]
-        print("MFA Type Chosen: {}".format(challenges[selected_challenge][0]))
+        # Get existing form data
+        data = {}
+        for input_elem in form.find_all('input'):
+            name = input_elem.get('name')
+            value = input_elem.get('value', '')
+            if name:
+                data[name] = value
 
-        # We need the specific form of the challenge chosen
-        challenge_form = response_page.find(
-            'form', {'data-challengeentry': challenge_id})
+        # Set the selected challenge
+        data['challenge'] = selected_value
 
-        payload = {}
-        for tag in challenge_form.find_all('input'):
-            if tag.get('name') is None:
-                continue
+        response = self.post(action, data=data)
 
-            payload[tag.get('name')] = tag.get('value')
-
-        if response_page.find('input', {'name': 'TrustDevice'}) is not None:
-            payload['TrustDevice'] = 'on'
-
-        # POST to google with the chosen challenge
-        return self.post(
-            self.base_url + challenge_form.get('action'), data=payload)
+        return response
