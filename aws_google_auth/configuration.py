@@ -53,7 +53,8 @@ class Configuration(object):
 
     @property
     def max_duration(self):
-        return 43200
+        """TODO: Implement this function"""
+        pass
 
     @property
     def credentials_file(self):
