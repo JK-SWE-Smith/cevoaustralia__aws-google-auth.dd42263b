@@ -214,66 +214,25 @@ class Configuration(object):
     # We do not read AWS credentials, as this tool's use case is to obtain
     # them.
     def read(self, profile):
-        self.ensure_config_files_exist()
-
-        # Shortening Convenience functions
-        coalesce = util.Util.coalesce
-        unicode_to_string = util.Util.unicode_to_string_if_needed
-
-        profile_string = Configuration.config_profile(profile)
+        """TODO: Implement this function"""
         config_parser = configparser.RawConfigParser()
         config_parser.read(self.config_file)
-
-        if config_parser.has_section(profile_string):
-            self.profile = profile
-
-            # Ask Role
-            read_ask_role = config_parser[profile_string].getboolean('google_config.ask_role', None)
-            self.ask_role = coalesce(read_ask_role, self.ask_role)
-
-            # Keyring
-            read_keyring = config_parser[profile_string].getboolean('google_config.keyring', None)
-            self.keyring = coalesce(read_keyring, self.keyring)
-
-            # Duration
-            read_duration = config_parser[profile_string].getint('google_config.duration', None)
-            self.duration = coalesce(read_duration, self.duration)
-
-            # IDP ID
-            read_idp_id = unicode_to_string(config_parser[profile_string].get('google_config.google_idp_id', None))
-            self.idp_id = coalesce(read_idp_id, self.idp_id)
-
-            # Region
-            read_region = unicode_to_string(config_parser[profile_string].get('region', None))
-            self.region = coalesce(read_region, self.region)
-
-            # Role ARN
-            read_role_arn = unicode_to_string(config_parser[profile_string].get('google_config.role_arn', None))
-            self.role_arn = coalesce(read_role_arn, self.role_arn)
-
-            # SP ID
-            read_sp_id = unicode_to_string(config_parser[profile_string].get('google_config.google_sp_id', None))
-            self.sp_id = coalesce(read_sp_id, self.sp_id)
-
-            # U2F Disabled
-            read_u2f_disabled = config_parser[profile_string].getboolean('google_config.u2f_disabled', None)
-            self.u2f_disabled = coalesce(read_u2f_disabled, self.u2f_disabled)
-
-            # Username
-            read_username = unicode_to_string(config_parser[profile_string].get('google_config.google_username', None))
-            self.username = coalesce(read_username, self.username)
-
-            # bg_response
-            read_bg_response = unicode_to_string(config_parser[profile_string].get('google_config.bg_response', None))
-            self.bg_response = coalesce(read_bg_response, self.bg_response)
-
-            # Account
-            read_account = unicode_to_string(config_parser[profile_string].get('account', None))
-            self.account = coalesce(read_account, self.account)
-
-        # SAML Cache
-        try:
-            with open(self.saml_cache_file, 'r') as f:
-                self.__saml_cache = f.read().encode("utf-8")
-        except IOError:
-            pass
+    
+        profile = Configuration.config_profile(profile)
+    
+        if config_parser.has_section(profile):
+            # Read string values
+            self.region = config_parser.get(profile, 'region', fallback=None)
+            self.idp_id = config_parser.get(profile, 'google_config.google_idp_id', fallback=None)
+            self.role_arn = config_parser.get(profile, 'google_config.role_arn', fallback=None)
+            self.sp_id = config_parser.get(profile, 'google_config.google_sp_id', fallback=None)
+            self.username = config_parser.get(profile, 'google_config.google_username', fallback=None)
+            self.bg_response = config_parser.get(profile, 'google_config.bg_response', fallback=None)
+        
+            # Read boolean values
+            self.ask_role = config_parser.getboolean(profile, 'google_config.ask_role', fallback=False)
+            self.keyring = config_parser.getboolean(profile, 'google_config.keyring', fallback=False)
+            self.u2f_disabled = config_parser.getboolean(profile, 'google_config.u2f_disabled', fallback=False)
+        
+            # Read integer values
+            self.duration = config_parser.getint(profile, 'google_config.duration', fallback=self.max_duration)
