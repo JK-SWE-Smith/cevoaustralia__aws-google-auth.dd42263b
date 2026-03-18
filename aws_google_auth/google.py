@@ -355,7 +355,7 @@ class Google:
 
         parsed = BeautifulSoup(self.session_state.text, 'html.parser')
         try:
-            saml_element = parsed.find('input', {'name': 'SAMLResponse'}).get('value')
+            pass
         except:
 
             if self.save_failure:
