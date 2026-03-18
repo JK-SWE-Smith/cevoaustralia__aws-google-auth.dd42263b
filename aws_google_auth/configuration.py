@@ -157,8 +157,6 @@ class Configuration(object):
         config_file_lock = filelock.FileLock(self.config_file + '.lock')
         config_file_lock.acquire()
         try:
-            # Write to the configuration file
-            profile = Configuration.config_profile(self.profile)
             config_parser = configparser.RawConfigParser()
             config_parser.read(self.config_file)
             if not config_parser.has_section(profile):
