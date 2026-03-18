@@ -160,20 +160,3 @@ class Amazon:
     def is_valid_saml_assertion(saml_xml):
         if saml_xml is None:
             return False
-
-        try:
-            doc = etree.fromstring(saml_xml)
-            conditions = list(doc.iter(tag='{urn:oasis:names:tc:SAML:2.0:assertion}Conditions'))
-            not_before_str = conditions[0].get('NotBefore')
-            not_on_or_after_str = conditions[0].get('NotOnOrAfter')
-
-            now = datetime.utcnow()
-            not_before = datetime.strptime(not_before_str, "%Y-%m-%dT%H:%M:%S.%fZ")
-            not_on_or_after = datetime.strptime(not_on_or_after_str, "%Y-%m-%dT%H:%M:%S.%fZ")
-
-            if not_before <= now < not_on_or_after:
-                return True
-            else:
-                return False
-        except Exception:
-            return False
