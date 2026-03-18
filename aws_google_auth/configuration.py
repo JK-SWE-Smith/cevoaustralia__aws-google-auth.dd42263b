@@ -56,7 +56,9 @@ class Configuration(object):
         return 43200
 
     @property
+    @property
     def credentials_file(self):
+        """TODO: Implement this function"""
         return os.path.expanduser(self.__boto_session.get_config_variable('credentials_file'))
 
     @property
