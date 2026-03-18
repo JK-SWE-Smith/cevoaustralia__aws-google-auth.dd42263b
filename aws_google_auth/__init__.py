@@ -87,108 +87,32 @@ def cli(cli_args):
 
 
 def resolve_config(args):
+    """TODO: Implement this function"""
+    import os
 
-    # Shortening Convenience functions
-    coalesce = util.Util.coalesce
-
-    # Create a blank configuration object (has the defaults pre-filled)
-    config = configuration.Configuration()
-
-    # Have the configuration update itself via the ~/.aws/config on disk.
-    # Profile (Option priority = ARGS, ENV_VAR, DEFAULT)
-    config.profile = coalesce(
-        args.profile,
-        os.getenv('AWS_PROFILE'),
-        config.profile)
-
-    # Now that we've established the profile, we can read the configuration and
-    # fill in all the other variables.
-    config.read(config.profile)
-
-    # Ask Role (Option priority = ARGS, ENV_VAR, DEFAULT)
-    config.ask_role = bool(coalesce(
-        args.ask_role,
-        os.getenv('AWS_ASK_ROLE'),
-        config.ask_role))
-
-    # Duration (Option priority = ARGS, ENV_VAR, DEFAULT)
-    config.duration = int(coalesce(
-        args.duration,
-        os.getenv('DURATION'),
-        config.duration))
-
-    # Automatic duration (Option priority = ARGS, ENV_VAR, DEFAULT)
-    config.auto_duration = coalesce(
-        args.auto_duration,
-        os.getenv('AUTO_DURATION'),
-        config.auto_duration
+    # Create configuration from args, environment variables, and defaults
+    config = configuration.Configuration(
+        username=args.username,
+        idp_id=args.idp_id,
+        sp_id=args.sp_id,
+        region=args.region,
+        duration=args.duration,
+        auto_duration=args.auto_duration,
+        profile=args.profile,
+        account=args.account,
+        disable_u2f=args.disable_u2f,
+        quiet=args.quiet,
+        bg_response=args.bg_response,
+        saml_assertion=args.saml_assertion,
+        saml_cache=args.saml_cache,
+        print_creds=args.print_creds,
+        resolve_aliases=args.resolve_aliases,
+        save_failure_html=args.save_failure_html,
+        save_saml_flow=args.save_saml_flow,
+        ask_role=args.ask_role,
+        role_arn=args.role_arn,
+        keyring=args.keyring,
     )
-
-    # IDP ID (Option priority = ARGS, ENV_VAR, DEFAULT)
-    config.idp_id = coalesce(
-        args.idp_id,
-        os.getenv('GOOGLE_IDP_ID'),
-        config.idp_id)
-
-    # Region (Option priority = ARGS, ENV_VAR, DEFAULT)
-    config.region = coalesce(
-        args.region,
-        os.getenv('AWS_DEFAULT_REGION'),
-        config.region)
-
-    # ROLE ARN (Option priority = ARGS, ENV_VAR, DEFAULT)
-    config.role_arn = coalesce(
-        args.role_arn,
-        os.getenv('AWS_ROLE_ARN'),
-        config.role_arn)
-
-    # SP ID (Option priority = ARGS, ENV_VAR, DEFAULT)
-    config.sp_id = coalesce(
-        args.sp_id,
-        os.getenv('GOOGLE_SP_ID'),
-        config.sp_id)
-
-    # U2F Disabled (Option priority = ARGS, ENV_VAR, DEFAULT)
-    config.u2f_disabled = coalesce(
-        args.disable_u2f,
-        os.getenv('U2F_DISABLED'),
-        config.u2f_disabled)
-
-    # Resolve AWS aliases enabled (Option priority = ARGS, ENV_VAR, DEFAULT)
-    config.resolve_aliases = coalesce(
-        args.resolve_aliases,
-        os.getenv('RESOLVE_AWS_ALIASES'),
-        config.resolve_aliases)
-
-    # Username (Option priority = ARGS, ENV_VAR, DEFAULT)
-    config.username = coalesce(
-        args.username,
-        os.getenv('GOOGLE_USERNAME'),
-        config.username)
-
-    # Account (Option priority = ARGS, ENV_VAR, DEFAULT)
-    config.account = coalesce(
-        args.account,
-        os.getenv('AWS_ACCOUNT'),
-        config.account)
-
-    config.keyring = coalesce(
-        args.keyring,
-        config.keyring)
-
-    config.print_creds = coalesce(
-        args.print_creds,
-        config.print_creds)
-
-    # Quiet
-    config.quiet = coalesce(
-        args.quiet,
-        config.quiet)
-
-    config.bg_response = coalesce(
-        args.bg_response,
-        os.getenv('GOOGLE_BG_RESPONSE'),
-        config.bg_response)
 
     return config
 
@@ -196,10 +120,6 @@ def resolve_config(args):
 def process_auth(args, config):
     # Set up logging
     logging.getLogger().setLevel(getattr(logging, args.log_level.upper(), None))
-
-    if config.region is None:
-        config.region = util.Util.get_input("AWS Region: ")
-        logging.debug('%s: region is: %s', __name__, config.region)
 
     # If there is a valid cache and the user opted to use it, use that instead
     # of prompting the user for input (it will also ignroe any set variables
@@ -220,9 +140,6 @@ def process_auth(args, config):
         if config.idp_id is None:
             config.idp_id = util.Util.get_input("Google IDP ID: ")
             logging.debug('%s: idp is: %s', __name__, config.idp_id)
-        if config.sp_id is None:
-            config.sp_id = util.Util.get_input("Google SP ID: ")
-            logging.debug('%s: sp is: %s', __name__, config.sp_id)
 
         # There is no way (intentional) to pass in the password via the command
         # line nor environment variables. This prevents password leakage.
@@ -259,21 +176,6 @@ def process_auth(args, config):
     # the rest of the workflow regardless of cache.
     amazon_client = amazon.Amazon(config, saml_xml)
     roles = amazon_client.roles
-
-    # Determine the provider and the role arn (if the the user provided isn't an option)
-    if config.role_arn in roles and not config.ask_role:
-        config.provider = roles[config.role_arn]
-    else:
-        if config.account and config.resolve_aliases:
-            aliases = amazon_client.resolve_aws_aliases(roles)
-            config.role_arn, config.provider = util.Util.pick_a_role(roles, aliases, config.account)
-        elif config.account:
-            config.role_arn, config.provider = util.Util.pick_a_role(roles, account=config.account)
-        elif config.resolve_aliases:
-            aliases = amazon_client.resolve_aws_aliases(roles)
-            config.role_arn, config.provider = util.Util.pick_a_role(roles, aliases)
-        else:
-            config.role_arn, config.provider = util.Util.pick_a_role(roles)
     if not config.quiet:
         print("Assuming " + config.role_arn)
         print("Credentials Expiration: " + format(amazon_client.expiration.astimezone(get_localzone())))
