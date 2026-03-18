@@ -168,8 +168,6 @@ class Amazon:
             not_on_or_after_str = conditions[0].get('NotOnOrAfter')
 
             now = datetime.utcnow()
-            not_before = datetime.strptime(not_before_str, "%Y-%m-%dT%H:%M:%S.%fZ")
-            not_on_or_after = datetime.strptime(not_on_or_after_str, "%Y-%m-%dT%H:%M:%S.%fZ")
 
             if not_before <= now < not_on_or_after:
                 return True
