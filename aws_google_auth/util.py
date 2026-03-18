@@ -85,18 +85,13 @@ class Util:
 
     @staticmethod
     def unicode_to_string_if_needed(object):
-        if "unicode" in str(object.__class__):
+        if "unicode" not in str(object.__class__):
             return object.encode('utf-8')
         else:
             return object
 
     @staticmethod
+    @staticmethod
     def get_password(prompt):
-        if sys.stdin.isatty():
-            password = getpass.getpass(prompt)
-        else:
-            print(prompt, end="")
-            sys.stdout.flush()
-            password = sys.stdin.readline()
-            print("")
-        return password
+        """TODO: Implement this function"""
+        return getpass.getpass(prompt)
