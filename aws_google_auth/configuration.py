@@ -124,14 +124,6 @@ class Configuration(object):
         # username
         assert (self.username.__class__ is str), "Expected username to be a string. Got {}.".format(self.username.__class__)
 
-        # password
-        try:
-            assert (type(self.password) in [str, unicode]), "Expected password to be a string. Got {}.".format(
-                type(self.password))
-        except NameError:
-            assert (type(self.password) is str), "Expected password to be a string. Got {}.".format(
-                type(self.password))
-
         # role_arn (Can be blank, we'll just prompt)
         if self.role_arn is not None:
             assert (self.role_arn.__class__ is str), "Expected role_arn to be None or a string. Got {}.".format(self.role_arn.__class__)
