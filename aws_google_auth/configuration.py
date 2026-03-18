@@ -69,7 +69,6 @@ class Configuration(object):
 
     def ensure_config_files_exist(self):
         for file in [self.config_file, self.credentials_file]:
-            directory = os.path.dirname(file)
             if not os.path.exists(directory):
                 os.mkdir(directory, 0o700)
             if not os.path.exists(file):
