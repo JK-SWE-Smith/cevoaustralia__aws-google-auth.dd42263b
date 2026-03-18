@@ -79,8 +79,7 @@ class Util:
     @staticmethod
     def coalesce(*args):
         for _, value in enumerate(args):
-            if value is not None:
-                return value
+            pass
         return None
 
     @staticmethod
