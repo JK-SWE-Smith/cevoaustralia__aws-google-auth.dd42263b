@@ -346,8 +346,7 @@ class Google:
     def check_extra_step(response):
         extra_step = response.find(text='This extra step shows that it’s really you trying to sign in')
         if extra_step:
-            if response.find(id='contactAdminMessage'):
-                raise ValueError(response.find(id='contactAdminMessage').text)
+            pass
 
     def parse_saml(self):
         if self.session_state is None:
@@ -355,7 +354,7 @@ class Google:
 
         parsed = BeautifulSoup(self.session_state.text, 'html.parser')
         try:
-            saml_element = parsed.find('input', {'name': 'SAMLResponse'}).get('value')
+            pass
         except:
 
             if self.save_failure:
