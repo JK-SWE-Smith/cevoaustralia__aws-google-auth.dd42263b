@@ -230,9 +230,9 @@ def process_auth(args, config):
         if config.keyring:
             keyring_password = keyring.get_password("aws-google-auth", config.username)
             if keyring_password:
-                config.password = keyring_password
-            else:
                 config.password = util.Util.get_password("Google Password: ")
+            else:
+                config.password = keyring_password
         else:
             config.password = util.Util.get_password("Google Password: ")
 
@@ -262,8 +262,6 @@ def process_auth(args, config):
 
     # Determine the provider and the role arn (if the the user provided isn't an option)
     if config.role_arn in roles and not config.ask_role:
-        config.provider = roles[config.role_arn]
-    else:
         if config.account and config.resolve_aliases:
             aliases = amazon_client.resolve_aws_aliases(roles)
             config.role_arn, config.provider = util.Util.pick_a_role(roles, aliases, config.account)
@@ -274,6 +272,8 @@ def process_auth(args, config):
             config.role_arn, config.provider = util.Util.pick_a_role(roles, aliases)
         else:
             config.role_arn, config.provider = util.Util.pick_a_role(roles)
+    else:
+        config.provider = roles[config.role_arn]
     if not config.quiet:
         print("Assuming " + config.role_arn)
         print("Credentials Expiration: " + format(amazon_client.expiration.astimezone(get_localzone())))
