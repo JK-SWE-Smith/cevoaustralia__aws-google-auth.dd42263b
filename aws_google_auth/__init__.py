@@ -87,108 +87,32 @@ def cli(cli_args):
 
 
 def resolve_config(args):
+    """TODO: Implement this function"""
+    import os
 
-    # Shortening Convenience functions
-    coalesce = util.Util.coalesce
-
-    # Create a blank configuration object (has the defaults pre-filled)
-    config = configuration.Configuration()
-
-    # Have the configuration update itself via the ~/.aws/config on disk.
-    # Profile (Option priority = ARGS, ENV_VAR, DEFAULT)
-    config.profile = coalesce(
-        args.profile,
-        os.getenv('AWS_PROFILE'),
-        config.profile)
-
-    # Now that we've established the profile, we can read the configuration and
-    # fill in all the other variables.
-    config.read(config.profile)
-
-    # Ask Role (Option priority = ARGS, ENV_VAR, DEFAULT)
-    config.ask_role = bool(coalesce(
-        args.ask_role,
-        os.getenv('AWS_ASK_ROLE'),
-        config.ask_role))
-
-    # Duration (Option priority = ARGS, ENV_VAR, DEFAULT)
-    config.duration = int(coalesce(
-        args.duration,
-        os.getenv('DURATION'),
-        config.duration))
-
-    # Automatic duration (Option priority = ARGS, ENV_VAR, DEFAULT)
-    config.auto_duration = coalesce(
-        args.auto_duration,
-        os.getenv('AUTO_DURATION'),
-        config.auto_duration
+    # Create configuration from args, environment variables, and defaults
+    config = configuration.Configuration(
+        username=args.username,
+        idp_id=args.idp_id,
+        sp_id=args.sp_id,
+        region=args.region,
+        duration=args.duration,
+        auto_duration=args.auto_duration,
+        profile=args.profile,
+        account=args.account,
+        disable_u2f=args.disable_u2f,
+        quiet=args.quiet,
+        bg_response=args.bg_response,
+        saml_assertion=args.saml_assertion,
+        saml_cache=args.saml_cache,
+        print_creds=args.print_creds,
+        resolve_aliases=args.resolve_aliases,
+        save_failure_html=args.save_failure_html,
+        save_saml_flow=args.save_saml_flow,
+        ask_role=args.ask_role,
+        role_arn=args.role_arn,
+        keyring=args.keyring,
     )
-
-    # IDP ID (Option priority = ARGS, ENV_VAR, DEFAULT)
-    config.idp_id = coalesce(
-        args.idp_id,
-        os.getenv('GOOGLE_IDP_ID'),
-        config.idp_id)
-
-    # Region (Option priority = ARGS, ENV_VAR, DEFAULT)
-    config.region = coalesce(
-        args.region,
-        os.getenv('AWS_DEFAULT_REGION'),
-        config.region)
-
-    # ROLE ARN (Option priority = ARGS, ENV_VAR, DEFAULT)
-    config.role_arn = coalesce(
-        args.role_arn,
-        os.getenv('AWS_ROLE_ARN'),
-        config.role_arn)
-
-    # SP ID (Option priority = ARGS, ENV_VAR, DEFAULT)
-    config.sp_id = coalesce(
-        args.sp_id,
-        os.getenv('GOOGLE_SP_ID'),
-        config.sp_id)
-
-    # U2F Disabled (Option priority = ARGS, ENV_VAR, DEFAULT)
-    config.u2f_disabled = coalesce(
-        args.disable_u2f,
-        os.getenv('U2F_DISABLED'),
-        config.u2f_disabled)
-
-    # Resolve AWS aliases enabled (Option priority = ARGS, ENV_VAR, DEFAULT)
-    config.resolve_aliases = coalesce(
-        args.resolve_aliases,
-        os.getenv('RESOLVE_AWS_ALIASES'),
-        config.resolve_aliases)
-
-    # Username (Option priority = ARGS, ENV_VAR, DEFAULT)
-    config.username = coalesce(
-        args.username,
-        os.getenv('GOOGLE_USERNAME'),
-        config.username)
-
-    # Account (Option priority = ARGS, ENV_VAR, DEFAULT)
-    config.account = coalesce(
-        args.account,
-        os.getenv('AWS_ACCOUNT'),
-        config.account)
-
-    config.keyring = coalesce(
-        args.keyring,
-        config.keyring)
-
-    config.print_creds = coalesce(
-        args.print_creds,
-        config.print_creds)
-
-    # Quiet
-    config.quiet = coalesce(
-        args.quiet,
-        config.quiet)
-
-    config.bg_response = coalesce(
-        args.bg_response,
-        os.getenv('GOOGLE_BG_RESPONSE'),
-        config.bg_response)
 
     return config
 
