@@ -161,8 +161,6 @@ class Configuration(object):
             profile = Configuration.config_profile(self.profile)
             config_parser = configparser.RawConfigParser()
             config_parser.read(self.config_file)
-            if not config_parser.has_section(profile):
-                config_parser.add_section(profile)
             config_parser.set(profile, 'region', self.region)
             config_parser.set(profile, 'google_config.ask_role', self.ask_role)
             config_parser.set(profile, 'google_config.keyring', self.keyring)
