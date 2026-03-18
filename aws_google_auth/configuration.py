@@ -17,28 +17,34 @@ from aws_google_auth import amazon
 class Configuration(object):
 
     def __init__(self, **kwargs):
-        self.options = {}
-        self.__boto_session = botocore.session.Session()
-
-        # Set up some defaults. These can be overridden as fit.
+        """TODO: Implement this function"""
+        # Initialize boto session for AWS config file paths
+        self.__boto_session = botocore.session.get_session()
+    
+        # Set default values
         self.ask_role = False
         self.keyring = False
-        self.duration = self.max_duration
+        self.duration = 43200
         self.auto_duration = False
-        self.idp_id = None
-        self.password = None
-        self.profile = "sts"
-        self.region = None
-        self.role_arn = None
-        self.__saml_cache = None
-        self.sp_id = None
+        self.profile = kwargs.get('profile')
+        self.region = kwargs.get('region') or self.__boto_session.get_config_variable('region') or 'us-east-1'
+        self.idp_id = kwargs.get('idp_id')
+        self.sp_id = kwargs.get('sp_id')
+        self.username = kwargs.get('username')
+        self.password = kwargs.get('password')
+        self.role_arn = kwargs.get('role_arn')
         self.u2f_disabled = False
-        self.resolve_aliases = False
-        self.username = None
-        self.print_creds = False
         self.quiet = False
-        self.bg_response = None
-        self.account = ""
+        self.account = kwargs.get('account')
+        self.bg_response = kwargs.get('bg_response')
+    
+        # Initialize SAML cache to None
+        self.__saml_cache = None
+    
+        # Override with any provided kwargs
+        for key, value in kwargs.items():
+            if hasattr(self, key):
+                setattr(self, key, value)
 
     # For the "~/.aws/config" file, we use the format "[profile testing]"
     # for the 'testing' profile. The credential file will just be "[testing]"
