@@ -171,7 +171,6 @@ class Google:
     @staticmethod
     def find_key_handles(input, challengeTxt):
         keyHandles = []
-        typeOfInput = type(input)
         if typeOfInput == dict:  # parse down a dict
             for item in input:
                 keyHandles.extend(Google.find_key_handles(input[item], challengeTxt))
